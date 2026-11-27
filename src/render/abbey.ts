@@ -97,21 +97,39 @@ export function arch(x: number,y: number,w: number,h: number,color: string,outli
   const r=Math.floor(w/2);
   poly([[x-r,y],[x-r,y-h+5],[x-2,y-h+1],[x,y-h],[x+2,y-h+1],[x+r,y-h+5],[x+r,y]],color,outline);
 }
-export function windowLight(x: number,y: number,z: number,vertical=false,chapel=true) {
-  for(let j=0;j<17;j++) {
-    const half = Math.min(5,j+1,17-j);
-    for(let i=-half;i<=half;i++) {
-      const [a,b] = project(x+(vertical?0:i),y+(vertical?i:0),z+16-j);
-      const r=Math.abs(i), edge=j===0||j===16||r===half;
-      const lead=i===0||j===8||(chapel&&(r+Math.abs(j-5)===3||r+Math.abs(j-12)===3));
-      const glass=chapel?['#586fb2','#608c9f','#ab5261','#ab7847','#527b9e','#c39157'][(Math.floor(j/5)*2+Number(i>0))%6]:
-        (i<0?'#e7bd71':'#b67d3e');
-      const color=edge?'#302822':lead?'#9a865f':glass;
-      box(a,b,1,1,color);
+// Window coordinates are sill pixels, shared by the masonry art and night lighting.
+export function facadeWindows(b: House, court: boolean) {
+  const south=court?[24,b.w-19]:[19,b.w-16];
+  const east=court?[29,62]:[27,b.h-13];
+  return [
+    ...south.map(x=>({x:x-4,y:b.h-(b.tower?9:4),east:false})),
+    ...east.map(y=>({x:b.w-(b.tower?8:12),y:y-(b.tower?13:10),east:true}))
+  ];
+}
+
+export const windowGlassHalf = (height: number) => height===13?0:height>=11?2:3;
+
+export function windowLight(x: number,y: number,east=false,chapel=true) {
+  const stone=chapel?'#aa9d85':'#9c754c';
+  const highlight=chapel?'#d2c4a6':'#c49a63';
+  arch(x,y,12,18,stone);
+  arch(x,y-1,8,15,'#211e20');
+  line(x-5,y-11,x-5,y-2,highlight);
+  line(x-4,y-13,x-2,y-16,highlight);
+  line(x+5,y-11,x+5,y-2,east?'#827968':'#67533d');
+  box(x-1,y-17,3,2,highlight);
+  for(let j=3;j<=13;j++){
+    const half=windowGlassHalf(j);
+    for(let i=-half;i<=half;i++){
+      const lead=i===0||j===8||(chapel&&Math.abs(i)+Math.abs(j-10)===3);
+      const glass=chapel?['#697cae','#70a3a5','#b0546d','#b48251'][(Number(i>0)+2*Number(j<8))]:
+        i<0?'#edb969':'#bf854b';
+      box(x+i,y-j,1,1,lead?'#615449':glass);
     }
   }
-  const [a,b]=project(x,y,z);
-  line(a-(vertical?0:5),b-(vertical?5:0),a+(vertical?0:5),b+(vertical?5:0),'#d2c29d');
+  box(x-7,y-1,15,2,ink);
+  box(x-6,y-1,13,1,highlight);
+  box(x-5,y+1,11,1,stone);
 }
 export function ivy(x: number,y: number,height: number,seed: number) {
   let last: Point=[x,y];
@@ -166,8 +184,11 @@ export function roof(b: HouseDef,x: number,y: number) {
   line(...plane(-3,0,true),...plane(w+3,0,true),b.chapel?'#b5aa87':'#d39865');
   line(...plane(-3,1,true),...plane(w+3,1,true),b.chapel?'#536270':'#774632');
 }
-export function gable(x: number,y: number,chapel?: boolean) {
-  const a=chapel?23:17, base=y-24;
+export function facadeGable(b: House, court: boolean): Point {
+  return [Math.floor(b.w/2)-2,b.h-(court?24:35)];
+}
+export function gable(x: number,base: number,chapel?: boolean) {
+  const a=chapel?23:17;
   poly([[x-a,base],[x-a+1,base-8],[x,base-29],[x+a,base-8],[x+a,base]],chapel?'#77766e':'#77563b',ink);
   for(let j=0;j<22;j++){
     const w=Math.min(a-2,Math.round(j*.9));
@@ -198,8 +219,7 @@ export const courtArt=houses.map(b=>{
     wall(x,y,b.h,24,true,8);
     wall(x+b.w-7,y,b.h,24,true,7);
     wall(x,f-7,b.w,24,false,7);
-    for(const i of [24,b.w-19]) windowLight(x+i,f,4,false,b.chapel);
-    for(const i of [29,62]) windowLight(x+b.w,y+i,5,true,b.chapel);
+    for(const pane of facadeWindows(b,true)) windowLight(x+pane.x,y+pane.y,pane.east,b.chapel);
     for(const i of [9,44,b.w-7]) ivy(x+i,f+1,15+hash(i,f)%8,i);
     for(const i of [18,48,80]) ivy(x+b.w,y+i,12+hash(x,i)%9,i);
     const [a,e]=project(x,f,24);
@@ -227,15 +247,16 @@ export const courtArt=houses.map(b=>{
       poly([[sx,sy-13],[sx+3,sy-16],[sx+10,sy-16],[sx+7,sy-13]],'#191619','#5d5147');
       smoke=[b.x+sx-84+5,b.y+sy-76-15];
     }
-    gable(x+Math.floor(b.w/2)-16,f,b.chapel);
+    const [gx,gy]=facadeGable(b,true);
+    gable(x+gx,y+gy,b.chapel);
     for(const i of [-11,11]) wall(x+Math.floor(b.w/2)+i-4,f-2,5,21,false,5);
   });
   const back = art(b.w+30,b.h+27,()=>{
     const x=23,y=23;
     wall(x,y,b.h,19,true);
     wall(x,y,b.w,19);
-    for(const i of [27,63,103]) windowLight(x+i,y+6,2,false,b.chapel);
-    for(const i of [26,57]) windowLight(x+6,y+i,2,true,b.chapel);
+    for(const i of [27,63,103]) windowLight(x+i-4,y+7,false,b.chapel);
+    for(const i of [26,57]) windowLight(x-6,y+i-9,true,b.chapel);
   });
   const front = art(b.w+15,b.h+11,()=>{
     const x=8,y=5,m=Math.floor(b.w/2);

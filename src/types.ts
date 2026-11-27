@@ -133,7 +133,7 @@ export interface HouseArt {
 }
 
 export type PropKind = 'altar' | 'anvil' | 'banner' | 'bar' | 'barrel' | 'bed' | 'board' | 'bottles' |
-  'boulder' | 'campfire' | 'cart' | 'cauldron' | 'chair' | 'chest' | 'crate' | 'door' | 'east-gate' |
+  'boulder' | 'bridge-rail' | 'campfire' | 'cart' | 'cauldron' | 'chair' | 'chest' | 'crate' | 'door' | 'east-gate' |
   'fence' | 'flowers' | 'front' | 'gate' | 'hearth' | 'herbs' | 'hero' | 'item' | 'lectern' | 'lever' |
   'pew' | 'pillar' | 'portal' | 'quench' | 'rack' | 'roof' | 'sarcophagus' | 'shelf' | 'shrub' |
   'shrine' | 'sign' | 'skulls' | 'stairs' | 'table' | 'tapestry' | 'tools' | 'torch' | 'trapdoor' | 'tree' |

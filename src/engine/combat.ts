@@ -28,7 +28,7 @@ export function resetCombat() {
     b:roomAt(state.zone,...patrol[0]),
     maxHp:bestiary[kind].hp,
     x:patrol[0][0],y:patrol[0][1],dir:2,walk:0,waypoint:1,hit:0,wind:0,ready:0,impact:0,
-    pick:kind==='rat'||kind==='wolf'?[-16,-17,33,21]:[-19,-36,39,40]
+    pick:kind==='wolf'?[-26,-26,53,36]:kind==='rat'?[-16,-17,33,21]:[-19,-36,39,40]
   }));
 }
 export function floatText(msg: string,x: number,y: number,color='#f8e830',edge=ink) {

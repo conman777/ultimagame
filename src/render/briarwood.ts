@@ -2,7 +2,7 @@ import { H, W, bridge, brook, brookX } from '../data/zones';
 import { art, box, g, ink, line, oval, poly } from '../engine/canvas';
 import { hash, rng } from '../random';
 import type { House, HouseArt, Point, WorldObject } from '../types';
-import { carpet, cobble, gable, ivy, roof, wall, windowLight } from './abbey';
+import { carpet, cobble, facadeGable, facadeWindows, gable, ivy, roof, stoneFace, wall, windowLight } from './abbey';
 import { flame, itemIcon, roadBoard, taperFlame, timber } from './props';
 
 // Shared surface construction uses the same ground plane and masonry as Pilgrim's Court.
@@ -47,7 +47,7 @@ export function surfaceBuilding(b: House): HouseArt {
   const back=art(w+30,h+27,()=>{
     wall(23,23,h,19,true,8);
     wall(23,23,w,19,false,8);
-    for(const i of [26,w-20]) windowLight(23+i,29,2,false,chapel);
+    for(const i of [tower?26:49,w-20]) windowLight(19+i,32,false,chapel);
     if(!tower){
       for(const i of [8,38,w-9]) line(23+i-17,8,23+i,25,'#482e21');
       for(const i of [18,50]) line(6,23+i-17,23,23+i,'#543323');
@@ -59,28 +59,49 @@ export function surfaceBuilding(b: House): HouseArt {
     wall(16+mid,h,w-mid-8,5);
   });
   const facade=art(w+104,h+100,()=>{
-    const a=84,c=76,f=c+h,z=tower?48:25;
-    wall(a,c,h,z,true,8);
-    wall(a+w-7,c,h,z,true,7);
-    wall(a,f-7,w,z,false,7);
-    for(const i of [19,w-16]) windowLight(a+i,f,8,false,chapel);
-    for(const i of [17,h-13]) windowLight(a+w,c+i,8,true,chapel);
+    const a=84,c=76,f=c+h;
     if(tower){
-      box(a-z,f-h-z,w,h,'#5d5a52');
-      wall(a,c,w,z+5,false,8);wall(a,c,h,z+5,true,8);
-      wall(a+w-7,c,h,z+5,true,7);wall(a,f-7,w,z+5,false,7);
-      for(let i=0;i<w-4;i+=13) wall(a+i,f-7,7,z+10,false,7);
-      for(let i=0;i<h-4;i+=13) wall(a+w-7,c+i,7,z+10,true,7);
-      for(const i of [7,19,w-8]) ivy(a+i,f+1,20+hash(i,f)%12,i);
+      const z=38, lean=15, tx=a-lean, ty=c-z;
+      stoneFace((u,v)=>[a+u-Math.round((z-v)*lean/z),f-z+v],w,z);
+      stoneFace((u,v)=>[a+w-Math.round((z-v)*lean/z),c+u-z+v],h,z,true);
+      box(tx,ty,w,h,'#57554e');
+      for(let j=5;j<h;j+=7) for(let i=5;i<w;i+=11){
+        const tone=86+hash(i,j)%29;
+        box(tx+i,ty+j,Math.min(10,w-i),6,`rgb(${tone},${tone-2},${tone-9})`);
+      }
+      const course=5, block=10, rim=5;
+      wall(tx,ty,w,course,false,rim);
+      wall(tx,ty+rim,h-rim,course,true,rim);
+      wall(tx+w-rim,ty+rim,h-rim,course,true,rim);
+      wall(tx,ty+h-rim,w,course,false,rim);
+      const merlon=(x: number,y: number,side=false)=>{
+        // Seat each block on the top course, using a short height for its own face.
+        wall(x-course,y-course,8,block-course,side,rim);
+      };
+      for(let i=0;i<=w-8;i+=13) merlon(tx+i,ty);
+      for(let i=13;i<=h-13;i+=13){
+        merlon(tx,ty+i,true);
+        merlon(tx+w-rim,ty+i,true);
+      }
+      for(let i=0;i<=w-8;i+=13) merlon(tx+i,ty+h-rim);
     }else{
-      for(const i of [3,27,w-7]){
+      wall(a,c,h,25,true,8);
+      wall(a+w-7,c,h,25,true,7);
+      wall(a,f-7,w,25,false,7);
+    }
+    if(tower){
+      for(const i of [7,19,w-8]) ivy(a+i,f+1,14+hash(i,f)%7,i);
+    }else{
+      for(const i of [3,w-1]){
         line(a+i,f,a+i-24,f-24,'#251d19');
         line(a+i+1,f,a+i-22,f-25,'#906346');
       }
       roof(b,a,c);
-      gable(a+mid-16,f,chapel);
+      const [gx,gy]=facadeGable(b,false);
+      gable(a+gx,c+gy,chapel);
     }
-    if(sign) roadBoard(a+mid-18,f-23,sign,icon);
+    for(const pane of facadeWindows(b,false)) windowLight(a+pane.x,c+pane.y,pane.east,chapel);
+    if(sign) roadBoard(a+mid-2,f-(tower?32:30),sign,icon);
   });
   return {rugs,back,front,facade};
 }
@@ -105,14 +126,18 @@ export function drawBrook(t: number){
     line(x+2,top+5,x+2,bottom-4,'#9e713f');
     box(x+2,top+2,1,1,'#49352b');box(x+2,bottom-3,1,1,'#49352b');
   }
-  for(const y of [top,bottom]){
-    line(left-5,y-4,right+3,y-4,ink);
-    line(left-5,y-5,right+3,y-5,'#925f35');
-    line(left-5,y-6,right+3,y-6,'#d3a161');
-    for(const x of [left-3,left+15,right-13,right+2]){
-      line(x,y,x-6,y-9,ink);line(x+1,y,x-5,y-9,'#be8650');
-    }
+  drawBridgeRail(top);
+}
+
+export function drawBridgeRail(y: number){
+  const {left,right}=bridge;
+  for(const x of [left-3,left+15,right-13,right+2]){
+    poly([[x-1,y],[x-2,y-9],[x+1,y-9],[x+2,y]],'#765031',ink);
+    box(x-1,y-8,1,7,'#c2945c');
   }
+  line(left-5,y-4,right+3,y-4,ink);
+  line(left-5,y-5,right+3,y-5,'#925f35');
+  line(left-5,y-6,right+3,y-6,'#d3a161');
 }
 
 export function drawActTwoProp(o: WorldObject,t: number){
@@ -133,6 +158,22 @@ export function drawActTwoProp(o: WorldObject,t: number){
     P([[-s+3,-6],[-3,-s+1],[s-4,-s+3],[2,-6],[-4,-4]],'#91917b');
     line(x-s+3,y-6,x-3,y-s+2,'#b7b398');
     for(let i=0;i<s*2-4;i++) if(hash(x,i)%3) box(x-s+2+i,y-2-i%3,2,1,i%2?'#768243':'#4e632f');
+  }else if(o.k==='pillar'&&o.zone==='briarwood'){
+    const h=o.height!, w=6+hash(x,y)%3, lean=Math.floor(h/3);
+    oval(x,y,10,4,'#34432c');
+    wall(x-w,y-7,w*2,3,false,9);
+    P([[-w,-3],[-w-lean,-h],[-w+2-lean,-h-3],[w-lean,-h-1],[w,-6],[w-2,-3]],'#67665b');
+    P([[-w+2,-5],[-w+1-lean,-h],[-lean,-h-1],[2,-5]],'#92907b');
+    for(let j=7;j<h;j+=5){
+      const slant=Math.floor(j/3);
+      line(x-w-slant,y-j,x+w-slant-1,y-j-1,'#4d4b43');
+      line(x-w-slant+2,y-j+1,x+1-slant,y-j,'#aaa58b');
+    }
+    P([[-w-lean,-h],[-w-lean+3,-h-4],[-lean-1,-h-5],[1-lean,-h-3],[w-lean-2,-h-4],
+      [w-lean,-h-1],[3-lean,-h+1],[-2-lean,-h-1]],'#83816c');
+    line(x-w-lean+2,y-h-2,x-lean-2,y-h-4,'#bbb696');
+    for(let i=-w+1;i<w-1;i++) if(hash(x,i)%3)
+      box(x-lean+i,y-h+(Math.abs(i)%3)-2,2,1,i%2?'#58683b':'#79854a');
   }else if(o.k==='shrine'){
     wall(x-19,y-9,37,4,false,13);
     wall(x-13,y-9,26,11,false,10);

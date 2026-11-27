@@ -58,16 +58,16 @@ export const ordersChest=roomProp(briarwood,tower,'chest',72,62,{
 });
 roomProp(briarwood,tower,'crate',70,25,{rx:7,ry:5});
 roomProp(briarwood,tower,'crate',71,35,{rx:7,ry:5});
-roomProp(briarwood,tower,'barrel',19,62,{rx:5,ry:4});
-for(const [x,y] of [[15,17],[72,47]]) roomProp(briarwood,tower,'torch',x,y,{light:35});
-roomProp(briarwood,tower,'banner',40,14,{red:true});
+roomProp(briarwood,tower,'barrel',21,53,{rx:5,ry:4});
+for(const [x,y] of [[17,27],[76,47]]) roomProp(briarwood,tower,'torch',x,y,{light:35});
+roomProp(briarwood,tower,'banner',41,26,{red:true});
 zoneProp(briarwood,'campfire',568,352,{light:43,pick:[-18,-22,34,28],rx:9,ry:5});
 zoneProp(briarwood,'rack',542,329,{pick:[-23,-26,36,28],rx:12,ry:5});
 zoneProp(briarwood,'crate',553,353,{rx:7,ry:4});
 zoneProp(briarwood,'barrel',562,331,{rx:5,ry:5});
 zoneProp(briarwood,'shrine',448,321,{light:23,pick:[-31,-28,52,31],rx:14,ry:9});
-for(const [x,y,h] of [[426,293,17],[459,284,23],[475,307,11],[422,325,8]])
-  zoneProp(briarwood,'pillar',x,y,{height:h,rx:4,ry:4});
+for(const [x,y,h] of [[438,294,13],[463,289,17],[475,307,10],[430,328,8]])
+  zoneProp(briarwood,'pillar',x,y,{zone:'briarwood',height:h,rx:4,ry:4,pick:[-15,-h-6,25,h+9]});
 for(const [i,item,x,y] of [['nightshade','Nightshade',481,307],['ash','Ash',453,324],
   ['garlic','Garlic',494,323],['ginseng','Ginseng',496,302]] as const){
   zoneProp(briarwood,'item',x,y,{item,id:`briar-${i}`});
@@ -121,15 +121,15 @@ forest(thornwatch,688,400,(x,y)=>hamletRoad(x,y)<15||x>251&&x<688&&y>225&&y<434|
 for(const [x,y,variant] of [[287,336,2],[625,337,3],[655,382,0],[561,434,6],[396,439,1],[290,434,7]]){
   zoneProp(thornwatch,'tree',x,y,{variant,rx:4,ry:4});
 }
-roomProp(thornwatch,smithy,'hearth',38,23,{light:57,rx:10,ry:9});
-roomProp(thornwatch,smithy,'anvil',48,41,{rx:9,ry:5});
-roomProp(thornwatch,smithy,'quench',24,55,{rx:6,ry:5});
-roomProp(thornwatch,smithy,'rack',88,27,{rx:11,ry:5,pick:[-23,-26,36,28]});
-roomProp(thornwatch,smithy,'tools',65,19,{pick:[-17,-22,27,23]});
+roomProp(thornwatch,smithy,'hearth',38,31,{light:57,rx:10,ry:9});
+roomProp(thornwatch,smithy,'anvil',36,51,{rx:9,ry:5});
+roomProp(thornwatch,smithy,'quench',18,61,{rx:6,ry:5});
+roomProp(thornwatch,smithy,'rack',93,31,{rx:11,ry:5,pick:[-23,-26,36,28]});
+roomProp(thornwatch,smithy,'tools',63,25,{pick:[-17,-22,27,23]});
 roomProp(thornwatch,smithy,'crate',90,57,{rx:7,ry:5});
 roomProp(thornwatch,smithy,'torch',94,48,{light:36});
 roomProp(thornwatch,apothecary,'bottles',31,27,{rx:12,ry:5});
-roomProp(thornwatch,apothecary,'herbs',60,18,{});
+roomProp(thornwatch,apothecary,'herbs',65,28,{});
 roomProp(thornwatch,apothecary,'lectern',91,32,{rx:8,ry:6});
 const kettleFire=roomProp(thornwatch,apothecary,'campfire',32,57,{light:43,rx:10,ry:6});
 roomProp(thornwatch,apothecary,'cauldron',32,55,{source:kettleFire,rx:7,ry:5});
@@ -190,16 +190,19 @@ for(const b of houses) objects.push(b.door);
 const altar=furniture(chapel,'altar',72,35,{rx:14,ry:10,light:32});
 tabletop('Book',altar,4,-6);
 tabletop('Potion',altar,-7,-1);
-loot('Candle',chapel.x+118,chapel.y+17,chapel,10,chapel.y+17);
+loot('Candle',chapel.x+118,chapel.y+26,chapel,10,chapel.y+26);
 furniture(chapel,'tapestry',38,6,{red:true});
 furniture(chapel,'tapestry',108,6);
-for(const y of [50,65,79]) for(const x of [29,102]) furniture(chapel,'pew',x,y,{rx:9,ry:5});
-furniture(chapel,'shelf',31,26,{rx:11,ry:6});
-furniture(chapel,'shelf',119,14,{rx:10,ry:6});
+for(const [west,east] of [[50,56],[65,68],[79,80]]){
+  furniture(chapel,'pew',29,west,{rx:9,ry:5});
+  furniture(chapel,'pew',99,east,{rx:9,ry:5});
+}
+furniture(chapel,'shelf',43,29,{rx:11,ry:6});
+furniture(chapel,'shelf',120,26,{rx:10,ry:6});
 export const reliquary=furniture(chapel,'chest',116,84,{id:'reliquary',rx:7,ry:4,locked:true,relicChest:true});
-export const trapdoor=furniture(chapel,'trapdoor',99,26,{id:'trapdoor',pick:[-14,-14,29,16]});
+export const trapdoor=furniture(chapel,'trapdoor',108,41,{id:'trapdoor',pick:[-14,-14,29,16]});
 furniture(chapel,'pillar',21,37,{rx:4,ry:4});
-furniture(chapel,'pillar',118,42,{rx:4,ry:4});
+furniture(chapel,'pillar',121,60,{rx:4,ry:4});
 furniture(chapel,'torch',14,69,{rx:2,ry:2,light:39});
 furniture(chapel,'torch',121,67,{rx:2,ry:2,light:36});
 

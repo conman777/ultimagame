@@ -1,5 +1,5 @@
 import { sera } from '../data/npcs';
-import { briarRoad, briarwood, brook, cryptObjects, hamletRoad, hearth, houses, surfaces, thornwatch, trapdoor } from '../data/zones';
+import { briarRoad, briarwood, bridge, brook, cryptObjects, hamletRoad, hearth, houses, surfaces, thornwatch, trapdoor } from '../data/zones';
 import { box, g, ink, line, oval, surface } from '../engine/canvas';
 import { battle } from '../engine/combat';
 import { companionActor } from '../engine/companion';
@@ -9,8 +9,8 @@ import { playerStats, state } from '../engine/state';
 import { phaseAt, sky } from '../engine/world';
 import { hash } from '../random';
 import type { House, HouseArt, Point, Scenery, WorldObject } from '../types';
-import { courtArt, terrain, wall } from './abbey';
-import { drawActTwoProp, drawBrook, surfaceBuilding, surfaceTerrain } from './briarwood';
+import { courtArt, facadeGable, facadeWindows, terrain, wall, windowGlassHalf } from './abbey';
+import { drawActTwoProp, drawBrook, drawBridgeRail, surfaceBuilding, surfaceTerrain } from './briarwood';
 import { drawCompanion } from './characters';
 import { enemyArt } from './combat';
 import { cryptFloor, cryptProp, cryptRim } from './crypt';
@@ -24,6 +24,9 @@ for(const b of [...briarwood.buildings,...thornwatch.buildings]) buildingArt.set
 const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
 const shadeLayer=surface(1,1);
 const shadeContext=shadeLayer.getContext('2d')!;
+const facadePixels=new WeakMap<HTMLCanvasElement,ImageData>();
+type Lamp = [x: number,y: number,radius: number,strength: number,warmth: number,aspect: number,
+  mask?: 'window' | 'rose' | 'attic' | 'outdoors'];
 let shadeImage: ImageData,lightMap: Float32Array,warmMap: Float32Array;
 export function nightShade(w: number,h: number,active: House | undefined) {
   if(shadeLayer.width!==w||shadeLayer.height!==h||!shadeImage){
@@ -36,18 +39,33 @@ export function nightShade(w: number,h: number,active: House | undefined) {
   warmMap.fill(0);
   const underground=state.zone==='crypt', [red,green,blue,darkness,glow]=sky;
   const lampGlow=underground?1:glow;
-  const lamps=session.visible.filter(o=>o.light&&o.lit).map(o=>{
+  const lamps: Lamp[]=session.visible.filter(o=>o.light&&o.lit).map(o=>{
     const offset=o.k==='torch'?18:o.k==='item'?(o.z??0)+9:11;
     const flicker=Math.sin(session.clock/131+o.x)*.035;
-    return [o.x-(o.k==='item'?0:5),o.y-offset,o.light!,(.97+flicker)*lampGlow,.64,o.k==='torch'?.71:.84] as [number,number,number,number,number,number];
+    return [o.x-(o.k==='item'?0:5),o.y-offset,o.light!,(.97+flicker)*lampGlow,.64,o.k==='torch'?.71:.84];
   });
-  for(const b of state.zone==='crypt'?[]:surfaces[state.zone].buildings) {
-    if(b===active||b.x>session.cameraX+w+80||b.x+b.w<session.cameraX-80) continue;
-    for(const i of [24,b.w-19]){
-      lamps.push([b.x+i-7,b.y+b.h-11,13,.91*glow,1,.85]);
-      lamps.push([b.x+i-3,b.y+b.h+6,24,.87*glow,1,.55]);
+  const facades: {x: number;y: number;image: ImageData}[]=[];
+  if(state.zone!=='crypt'&&glow>0){
+    const court=state.zone==='court';
+    for(const b of surfaces[state.zone].buildings){
+      if(b===active||b.x>session.cameraX+w+85||b.x+b.w<session.cameraX-25) continue;
+      const facade=buildingArt.get(b)!.facade;
+      let image=facadePixels.get(facade);
+      if(!image){
+        image=facade.getContext('2d')!.getImageData(0,0,facade.width,facade.height);
+        facadePixels.set(facade,image);
+      }
+      facades.push({x:b.x-84-session.cameraX,y:b.y-76-session.cameraY,image});
+      for(const pane of facadeWindows(b,court)){
+        const x=b.x+pane.x,y=b.y+pane.y;
+        lamps.push([x,y-8,8,glow,1,1,'window']);
+        lamps.push([x+(pane.east?17:2),y+13,pane.east?18:23,(pane.east?.62:.88)*glow,1,.56,'outdoors']);
+      }
+      if(!b.tower){
+        const [x,y]=facadeGable(b,court);
+        lamps.push([b.x+x,b.y+y-(b.chapel?13:8),6,.88*glow,.82,1,b.chapel?'rose':'attic']);
+      }
     }
-    for(const i of [29,62]) lamps.push([b.x+b.w-9,b.y+i-8,17,.77*glow,1,.72]);
   }
   const carried=playerStats().light, magic=state.lightRemaining>0;
   const radius=underground?24:active?36:29;
@@ -57,13 +75,26 @@ export function nightShade(w: number,h: number,active: House | undefined) {
   for(const p of battle.sparks) if(p.kind==='fire'&&p.i===0)
     lamps.push([p.x,p.y,33,Math.max(0,1-(session.clock-p.start)/380),.9,.86]);
 
-  for(const [wx,wy,r,strength,warm,aspect] of lamps){
+  for(const [wx,wy,r,strength,warm,aspect,mask] of lamps){
     const x=Math.round(wx-session.cameraX),y=Math.round(wy-session.cameraY),yr=r*aspect;
     for(let j=Math.max(0,Math.ceil(y-yr));j<=Math.min(h-1,Math.floor(y+yr));j++){
       const dy=((j-y)/yr)**2;
       for(let i=Math.max(0,Math.ceil(x-r));i<=Math.min(w-1,Math.floor(x+r));i++){
         const d=dy+((i-x)/r)**2;
         if(d>=1) continue;
+        if(mask==='outdoors'){
+          if(facades.some(({x,y,image})=>{
+            const u=i-x,v=j-y;
+            return u>=0&&u<image.width&&v>=0&&v<image.height&&image.data[(v*image.width+u)*4+3]>0;
+          })) continue;
+        }else if(mask==='window'){
+          const height=8+y-j;
+          if(height<3||height>13||Math.abs(i-x)>windowGlassHalf(height)) continue;
+        }else if(mask==='rose'){
+          if((i-x)**2+(j-y)**2>19||i===x||j===y) continue;
+        }else if(mask==='attic'){
+          if(i===x||Math.abs(i-x)>2||Math.abs(j-y)>3) continue;
+        }
         const v=strength*Math.min(1,(1-d)/.61), idx=j*w+i;
         lightMap[idx]=Math.max(lightMap[idx],v);
         warmMap[idx]=Math.max(warmMap[idx],v*warm);
@@ -142,15 +173,19 @@ export function drawScene(active: House | undefined,w: number,h: number) {
   const zone=surfaces[state.zone], ally=companionActor();
   g.drawImage(terrainByZone[state.zone],0,0);
   if(zone===briarwood) drawBrook(session.clock);
+  session.visible=[...zone.objects.filter(o=>o!==sera||!state.companion),...drops.filter(o=>o.zone===state.zone),
+    ...battle.enemies.filter(o=>o.hp),...(ally?[ally]:[])].filter(o=>(o.k==='enemy'||!o.id||!state.flags.collected[o.id])&&(!o.facade||o.facade!==active)&&(!o.b||o.b===active||o.k==='door')&&
+    o.x>=session.cameraX-100&&o.x<=session.cameraX+w+70&&o.y>=session.cameraY-20&&o.y<=session.cameraY+h+77);
+  const behindRoom=(o: WorldObject)=>active&&(o.k==='tree'||o.k==='shrub')&&o.y<=active.y+active.h&&
+    o.x>=active.x-30&&o.x<=active.x+active.w+35;
   if(active){
+    for(const o of session.visible.filter(behindRoom).sort((a,b)=>a.y-b.y)) prop(o,session.clock);
     const {rugs,back}=buildingArt.get(active)!;
     g.drawImage(rugs,active.x,active.y);
     g.drawImage(back,active.x-23,active.y-23);
   }
-  session.visible=[...zone.objects.filter(o=>o!==sera||!state.companion),...drops.filter(o=>o.zone===state.zone),
-    ...battle.enemies.filter(o=>o.hp),...(ally?[ally]:[])].filter(o=>(o.k==='enemy'||!o.id||!state.flags.collected[o.id])&&(!o.facade||o.facade!==active)&&(!o.b||o.b===active||o.k==='door')&&
-    o.x>=session.cameraX-100&&o.x<=session.cameraX+w+70&&o.y>=session.cameraY-20&&o.y<=session.cameraY+h+77);
-  const layers: WorldObject[]=[...session.visible,{...state.player,k:'hero',walk:session.playerWalk}];
+  const layers: WorldObject[]=[...session.visible.filter(o=>!behindRoom(o)),{...state.player,k:'hero',walk:session.playerWalk}];
+  if(zone===briarwood) layers.push({x:bridge.left,y:bridge.bottom,depth:bridge.bottom,k:'bridge-rail'});
   for(const b of zone.buildings){
     if(b.x>session.cameraX+w+90||b.x+b.w<session.cameraX-40) continue;
     layers.push({b,k:b===active?'front':'roof',x:b.x,y:b.y+b.h,depth:b.y+b.h-.1});
@@ -162,6 +197,7 @@ export function drawScene(active: House | undefined,w: number,h: number) {
       g.drawImage(facade,o.b!.x-84,o.b!.y-76);
       smoke(origin);
     }
+    else if(o.k==='bridge-rail') drawBridgeRail(o.y);
     else if(o.k==='front') g.drawImage(buildingArt.get(o.b!)!.front,o.b!.x-8,o.b!.y-5);
     else if(o.k==='door') door(o,o.b===active);
     else if(o.k==='east-gate') drawEastGate(o);

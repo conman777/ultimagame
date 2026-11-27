@@ -3,7 +3,7 @@ import { art, box, ink, line, oval, poly } from '../engine/canvas';
 import { state } from '../engine/state';
 import { hash } from '../random';
 import type { Point, WorldObject } from '../types';
-import { wall } from './abbey';
+import { stoneFace, wall } from './abbey';
 import { prop } from './props';
 
 export const cryptFloor = art(400,250,()=>{
@@ -40,20 +40,29 @@ export const cryptFloor = art(400,250,()=>{
       wall(x-5,y,end-y,17,true,5); y=end-8;
     }
   }
+  // Tie the portcullis posts into the low walls on either side of the passage.
+  for(const [x,y,w] of [[194,64,16],[245,64,14]]){
+    stoneFace((u,v)=>[x+u+Math.floor(v/3),y+v],w,13);
+    poly([[x,y],[x-3,y-3],[x+w-3,y-3],[x+w,y]],'#8e8270',ink);
+    line(x,y-1,x+w-2,y-1,'#bbab91');
+  }
 });
 export const cryptRim = art(400,250,()=>{
-  for(let y=40;y<=224;y+=8) for(let x=40;x<=376;x+=8){
-    if(!inCrypt(x,y)&&inCrypt(x,y-1)){
-      let end=x+8;
-      while(!inCrypt(end,y)&&inCrypt(end,y-1)) end+=8;
-      wall(x,y+1,end-x,5,false,6); x=end-8;
-    }
-  }
   for(let x=40;x<=376;x+=8) for(let y=40;y<=224;y+=8){
     if(!inCrypt(x,y)&&inCrypt(x-1,y)){
       let end=y+8;
       while(!inCrypt(x,end)&&inCrypt(x-1,end)) end+=8;
-      wall(x+1,y,end-y,6,true,5); y=end-8;
+      // The east return meets the north cap and sits behind the south cap.
+      const top=inCrypt(x-1,y-1)?y:y-4;
+      wall(x,top,end-top,5,true,6); y=end-8;
+    }
+  }
+  for(let y=40;y<=224;y+=8) for(let x=40;x<=376;x+=8){
+    if(!inCrypt(x,y)&&inCrypt(x,y-1)){
+      let end=x+8;
+      while(!inCrypt(end,y)&&inCrypt(end,y-1)) end+=8;
+      const corner=inCrypt(end,y-1)?0:6;
+      wall(x,y,end-x+corner,5,false,6); x=end-8;
     }
   }
 });
@@ -79,16 +88,23 @@ export function cryptProp(o: WorldObject,t: number) {
     }
   }else if(o.k==='gate'){
     const raised=state.flags.open.portcullis, bottom=raised?-16:0;
-    for(const a of [-19,15]){
-      wall(x+a+8,y-2,5,17,true,5);
-      L(a,-21,a,-1,'#7b7066');
+    // Buttress the opening into the adjacent vault walls at both jambs.
+    for(const a of [-22,16]){
+      const post=x+a;
+      stoneFace((u,v)=>[post+u-Math.floor((22-v)/4),y-22+v],6,22);
+      poly([[post-5,y-22],[post-8,y-25],[post-1,y-25],[post+1,y-22]],'#968b77',ink);
+      L(a-4,-21,a,-2,'#9b8f7b');
     }
     for(let a=-14;a<=14;a+=4){
-      P([[a-4,-23],[a-2,-23],[a+1,bottom-3],[a,bottom],[a-1,bottom-2]],'#6c7378');
-      L(a-2,-21,a,bottom-3,'#a5a29a');
+      const tip=a+Math.ceil(bottom/5);
+      P([[a-5,-23],[a-3,-23],[tip+1,bottom-3],[tip,bottom],[tip-1,bottom-2]],'#6c7378');
+      L(a-3,-21,tip,bottom-3,'#a5a29a');
     }
-    for(const b of [-21,bottom-5]) P([[-17,b],[16,b],[17,b+2],[-17,b+2]],'#64686a');
-    for(let a=-13;a<=13;a+=8) box(x+a,y+bottom-4,1,1,'#c9ad77');
+    for(const b of [-21,bottom-5]){
+      const lean=Math.floor(b/5);
+      P([[-15+lean,b],[15+lean,b],[16+lean,b+2],[-15+lean,b+2]],'#64686a');
+    }
+    for(let a=-13;a<=13;a+=8) box(x+a+Math.floor((bottom-5)/5),y+bottom-4,1,1,'#c9ad77');
   }else if(o.k==='lever'){
     P([[-11,-19],[1,-19],[7,-12],[7,-6],[-11,-6]],'#4b4d50');
     L(-10,-18,0,-18,'#948b80'); box(x-7,y-13,6,5,ink);

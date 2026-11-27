@@ -76,6 +76,15 @@ function paperArmor(member: PartyMember){
   layer([[27,48],[38,50],[48,49],[53,46],[54,50],[46,55],[35,56],[28,54]],'#42291e');
   box(40,50,6,4,'#b78a42');box(41,50,4,1,'#ffdf8f');box(42,51,2,2,'#4c3528');
   line(31,55,35,58,'#bfc6b9'); line(46,57,51,55,'#bfc6b9');
+  if(ranger&&!shield){
+    layer([[18,33],[25,34],[26,40],[24,45],[26,49],[25,54],[21,56],[18,53],[17,46],[16,40]],'#48382a');
+    poly([[18,36],[22,36],[23,40],[21,45],[21,48],[18,47],[17,41]],'#79593b');
+    line(18,38,18,44,'#b08c5c');
+    layer([[18,45],[21,46],[24,45],[25,48],[23,50],[19,49]],'#927147');
+    line(19,46,22,47,'#cfab6b');
+    poly([[20,50],[23,49],[25,50],[24,53],[21,54],[20,53]],'#71573d');
+    line(22,51,24,51,'#b59063');box(21,53,1,1,'#b59063');
+  }
   layer([[24,24],[29,24],[31,28],[29,35],[23,39],[18,38],[16,34],[18,28]],'#8f99a7');
   line(19,29,24,26,'#e6debe');line(18,33,25,31,'#c7cdc2');
   line(19,28,23,26,'#fff6d8');
@@ -359,7 +368,7 @@ export function tavernTrade(){
   const trader=session.trader;
   if(!trader) return;
   const tavern=trader===host;
-  if(trader.stock) g.drawImage(portraits[trader.role],12,168);
+  g.drawImage(portraits[trader.role],x-55,y);
   panel(x,y,w,h);
   centered(tavern?'Tavern Trade':trader===garrick?'Smithy Trade':'Herb Trade',x,y+12,w);
   centered(trader.name,x,y+24,w,uiCream);

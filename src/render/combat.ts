@@ -40,17 +40,45 @@ export function enemyArt(o: Enemy) {
   const D=(a: number,b: number,color: string)=>box(x+a*d,y+b,1,1,color);
   const bone='#b0a38d', gleam='#eee2be';
   if(o.kind==='wolf'){
-    oval(x,y+1,17,4,'#2c382f');
-    P([[-9,-7],[-16,-10],[-21,-7],[-17,-5],[-10,-4]],'#61646a');
-    for(const [a,b] of [[-10,step],[3,-step]]){
-      P([[a-3,-7],[a+1,-7],[a+1,-4],[a+b+2,1],[a+b-2,1],[a-3,-3]],'#515760');
-      L(a-1,-4,a+b,0,'#a7a59a');
+    const slope=o.dir===0?.34:o.dir===1?-.34:.16;
+    const stride=step*2, crouch=o.wind?2:0;
+    const at=(a: number,b: number): Point=>[x+a*d,y+b+Math.round(a*slope)];
+    const shape=(points: readonly Point[],color: string)=>poly(points.map(([a,b])=>at(a,b)),flash?'#fff6d8':color,ink);
+    const stroke=(a: number,b: number,c: number,e: number,color: string)=>line(...at(a,b),...at(c,e),color);
+    const dot=(a: number,b: number,color: string)=>box(...at(a,b),1,1,color);
+    const leg=(a: number,s: number,near: boolean,rear: boolean)=>{
+      const top=near?-9:-10, toe=near?1:-3, knee=s/2+(rear?2:-1);
+      shape([[a-3,top],[a+2,top-1],[a+2+knee,top+4],[a+s,toe-2],[a+s+2,toe-1],
+        [a+s+2,toe],[a+s-2,toe],[a-2+knee,top+5],[a-3,top+3]],near?'#737973':'#464d4d');
+      stroke(a-1,top+2,a+knee,top+5,near?'#aba796':'#6d7471');
+      if(near) dot(a+s,toe-1,'#bcb6a0');
+    };
+    oval(x,y+1,16,5,'rgba(23,29,26,.58)');
+    const tail=Math.abs(step)/2;
+    shape([[-10,-9],[-15,-9],[-19,-7-tail],[-23,-7-tail],[-25,-4-tail],[-22,-3-tail],[-17,-3],[-11,-5]],'#606964');
+    stroke(-23,-5-tail,-18,-5-tail,'#8e8b79');stroke(-17,-5,-13,-7,'#7b7e71');
+    leg(-10,-stride,false,true); leg(5,stride,false,false);
+    shape([[-14,-8],[-13,-12],[-10,-15],[-6,-15],[-1,-13],[3,-14],[6,-16+crouch],
+      [10,-14+crouch],[12,-10+crouch],[9,-6],[5,-5],[1,-7],[-3,-6],[-9,-5],[-13,-6]],'#757b73');
+    poly([at(-13,-11),at(-9,-14),at(-5,-14),at(-1,-12),at(4,-13),at(7,-15+crouch),
+      at(8,-12+crouch),at(3,-10),at(-3,-11),at(-7,-10),at(-12,-8)],flash?'#fff6d8':'#a5a695');
+    stroke(-11,-12,-7,-13,'#c2bda7'); stroke(-5,-13,-1,-12,'#d2c7ac');
+    for(const [a,b] of [[-11,-9],[-7,-10],[-3,-9],[1,-10],[4,-11],[7,-10]])
+      stroke(a,b,a+2,b-1,'#666e68');
+    leg(-8,stride,true,true); leg(6,-stride,true,false);
+    const h=crouch+(lunging?1:0), reach=lunging?2:0;
+    shape([[6,-13+h],[6,-18+h],[8,-19+h],[10,-15+h],[12,-16+h],[13,-19+h],
+      [15,-17+h],[15,-14+h],[17,-12+h],[20+reach,-11+h],[21+reach,-9+h],
+      [19+reach,-7+h],[15,-7+h],[11,-5+h],[8,-6+h],[9,-9+h],[6,-8+h]],'#92998a');
+    stroke(7,-17+h,9,-15+h,'#494e49');stroke(13,-17+h,14,-15+h,'#c1b6a0');
+    stroke(9,-13+h,12,-14+h,'#c7c1ab');stroke(11,-8+h,16,-9+h,'#d7cbb0');
+    stroke(14,-10+h,20+reach,-10+h,'#aba795');
+    dot(15,-12+h,'#b47940'); dot(16,-12+h,o.wind?'#ffe499':'#f9ce74');
+    dot(20+reach,-10+h,'#252829');dot(19+reach,-10+h,'#3a3c38');
+    if(o.wind||lunging){
+      shape([[16,-8+h],[20+reach,-8+h],[19+reach,-5+h],[16,-5+h],[14,-6+h]],'#604547');
+      dot(18+reach,-7+h,gleam);dot(16,-7+h,gleam);
     }
-    P([[-13,-5],[-13,-10],[-8,-14],[0,-12],[6,-14],[10,-7],[4,-4],[-4,-6],[-10,-3]],'#7c8181');
-    P([[-12,-10],[-8,-13],[-3,-11],[1,-10],[4,-12],[3,-8],[-6,-8]],'#b5b7a7');
-    const h=o.wind?-2:0;
-    P([[5,-10+h],[5,-17+h],[10,-14+h],[13,-16+h],[14,-10+h],[20,-7+h],[18,-4+h],[10,-5+h]],'#8e9892');
-    L(10,-8+h,17,-6+h,'#d1cdb6');D(13,-10+h,'#ffd589');D(19,-7+h,ink);
     return;
   }
   if(['highwayman','brigand','captain'].includes(o.kind)){
@@ -106,7 +134,7 @@ export function drawCombatEffects() {
   if(battle.enemies.length){
     for(const o of battle.enemies){
       if(!o.hp||!session.visible.includes(o)) continue;
-      const x=Math.round(o.x)-session.cameraX,y=Math.round(o.y)-session.cameraY+(o.kind==='rat'||o.kind==='wolf'?-19:o.kind==='warden'?-40:-34);
+      const x=Math.round(o.x)-session.cameraX,y=Math.round(o.y)-session.cameraY+(o.kind==='wolf'?-25:o.kind==='rat'?-19:o.kind==='warden'?-40:-34);
       if(o.hp<o.maxHp){
         box(x-9,y,19,4,ink);box(x-8,y+1,17,2,'#513335');
         box(x-8,y+1,Math.ceil(17*o.hp/o.maxHp),2,'#be503e');
