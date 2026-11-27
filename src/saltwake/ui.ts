@@ -1,6 +1,7 @@
 import { rng } from '../random';
 import { bake, g, label, line, oval, poly, rect } from './draw';
 import { gearSlots, items, maxHits, maxMana, type Gear, type Item, type Pack, type Slot } from './items';
+import { paperdollSprite } from './sprites';
 import { clamp, height, width, type Point } from './world';
 
 export interface Box extends Point { w: number; h: number }
@@ -224,7 +225,7 @@ export function equipment(gear: Gear, hits: number, mana: number, xp: number, ar
   frame(paper, 'WARDEN', mouse);
   bevel({ x: x + 13, y: y + 32, w: 68, h: 120 }, '#3f4b53', '#212932', '#6c7775');
   for (let r = 35; r < 149; r += 5) line('#455059', x + 15, y + r, x + 78, y + r);
-  portrait(x + 47, y + 142, gear);
+  if (!paperdollSprite(x + 14, y + 33, 66, 118)) portrait(x + 47, y + 142, gear);
   const names = ['STR', 'INT', 'DEX', 'ARMR', 'HITS', 'MANA', 'WGHT'];
   const values = [16 + Math.floor(xp / 40), 12, 14, armor, Math.ceil(hits), Math.floor(mana), weight.toFixed(1)];
   for (let i = 0; i < names.length; i++) {

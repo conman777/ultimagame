@@ -1,5 +1,6 @@
 import { rng } from '../random';
 import { bake, g, line, oval, poly, rect } from './draw';
+import { propSprite } from './sprites';
 import { shade } from './terrain-art';
 import { project, type Prop, type View } from './world';
 
@@ -312,6 +313,11 @@ const animated = new Set<Prop['kind']>(['boat', 'chest', 'fire', 'brazier', 'rit
 const scenery = new WeakMap<Prop, HTMLCanvasElement>();
 
 export function drawProp(o: Prop, view: View, time: number) {
+  const at = propSprite(o, view, time);
+  if (at) {
+    if (o.kind === 'brazier') fire(at.x, at.y - 16, time, rng(o.seed), true);
+    return;
+  }
   if (animated.has(o.kind)) { paintProp(o, view, time); return; }
   const p = project(o.x, o.y, o.z);
   const x = o.kind === 'roof' ? 100 : 54, y = o.kind === 'roof' ? 104 : 78;

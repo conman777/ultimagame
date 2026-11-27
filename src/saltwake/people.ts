@@ -1,5 +1,6 @@
 import type { Gear } from './items';
 import { line, oval, poly, rect } from './draw';
+import { actorSprite } from './sprites';
 import { project, type Point, type View } from './world';
 
 export type Role = 'warden' | 'ferrier' | 'keeper' | 'peddler' | 'drowned' | 'stalker' | 'revenant';
@@ -24,6 +25,7 @@ export function person(x: number, y: number, a: Actor, guard: boolean, jump = 0,
     oval(x + 1, y, 7 - jump * .13, 2, '#25292b');
   }
   y -= Math.round(jump);
+  if (actorSprite(x, y, a)) return;
   if (a.hp <= 0) {
     const bone = a.role === 'stalker';
     oval(x + 1, y + 2, 15, 4, '#2e232c');

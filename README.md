@@ -1,6 +1,6 @@
 # Saltwake · The Bell Below
 
-An original isometric RPG chapter inspired by 1994 dark-fantasy games. Explore the Saltwake coast, recover the Sanctuary Key, and bring the Tidebell home. Terrain, sprites, interface, effects, and audio are generated in the browser with Canvas and WebAudio.
+An original isometric RPG chapter inspired by 1994 dark-fantasy games. Explore the Saltwake coast, recover the Sanctuary Key, and bring the Tidebell home. The game draws terrain, interface, and effects with Canvas and generates audio with WebAudio. Its characters and scenery use original low-poly models baked to local PNG atlases in Blender.
 
 ## Run locally
 
@@ -11,13 +11,23 @@ npm run dev
 
 Build the offline game with `npm run build` and serve the resulting `dist/` directory from any static HTTP server. The production build uses relative paths and makes no requests outside that server. `npm run typecheck` runs strict TypeScript checks.
 
+Regenerate the checked-in atlases with Blender 5.2 and its bundled Python and NumPy.
+
+```sh
+npm run sprites
+```
+
+The script defaults to the macOS Blender app. Set `BLENDER` to another Blender executable if needed. Add `-- props` to the direct Blender script invocation to rebake only the props atlas.
+
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| WASD, arrows, click terrain | Walk in eight directions or follow a route |
+| Hold right mouse or hold left mouse on open ground | Steer toward the cursor. Point close to walk or farther away to run |
+| Tap left mouse on terrain | Follow a route to that spot |
+| WASD, arrows | Walk in eight directions |
 | Shift | Run while held |
-| Space | Leap in the held direction or along your current walking route |
+| Space | Leap in the direction you are steering or along your current walking route |
 | Click enemy, F, Enter | Approach and attack an enemy, or strike nearby |
 | C | Ready or lower your weapon |
 | B, I | Open the Paperdoll and leather pack. Both can be open together |

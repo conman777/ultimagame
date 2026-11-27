@@ -4,10 +4,11 @@ import { gearSlots, isItem, items, maxHits, maxMana, spells, startingGear, start
 import { person, screen, slash, type Actor, type Role } from './people';
 import { drawProp } from './props-art';
 import { muted, sound, toggleSound, unlock } from './sound';
+import { swingLength } from './sprites';
 import { drawGround } from './terrain-art';
 import { bagLatch, book, button, closeBox, cursor, equipment, frame as stoneFrame, icon, inventory, itemBox,
   lighting, pack, paper, pocket, slotBox, slotHint, vitals, within, type Box, type Light } from './ui';
-import { blocked, canStep, clamp, distance, gate, ground, height, inside, obstacle, project, props, route, terrain,
+import { blocked, canStep, clamp, distance, gate, ground, height, inside, obstacle, project, props, route, scaleX, scaleY, terrain,
   unproject, width, type Point, type Prop, type Site } from './world';
 
 const start = { x: 8.1, y: 16.75 };
@@ -43,9 +44,20 @@ let mana = maxMana, xp = 0, light = 0, blessed = false, returned = false, seaFou
 let path: Point[] = [], pending: { target: Anchor; run: () => void } | null = null;
 let selected: Enemy | undefined, combat = false, night = false, fade = 1, dark = .06;
 let time = 0, last = 0, swingCooldown = 0, stepClock = 0, crackle = 0, lastThreat = -10, insideLast = false;
+const swingContact = swingLength * 2 / 3, hitStopMs = 45;
+let melee: Enemy | null = null, frozenUntil = 0;
+let punch = { x: 0, y: 0, until: 0 };
 let leap: { from: Point; velocity: Point; age: number; z: number } | null = null, air = 0;
 let projectiles: { p: Point; v: Point; z: number; age: number }[] = [];
-let sparks: { p: Point; z: number; age: number; kind: 'mend' | 'fire' | 'land' }[] = [];
+const bursts = {
+  mend: { life: .62, count: 13, speed: 30, colors: ['#ffe9a1', '#efbf75', '#fff0b7'] },
+  fire: { life: .4, count: 20, speed: 67, colors: ['#f3a34f', '#ffe39a', '#cd623b'] },
+  land: { life: .35, count: 13, speed: 41, colors: ['#ad9880', '#8b7764', '#c3ae92'] },
+  dust: { life: .28, count: 5, speed: 24, colors: ['#ad9880', '#8b7764', '#c3ae92'] },
+  steel: { life: .26, count: 10, speed: 76, colors: ['#ffd788', '#fff3cd', '#efa35c'] },
+  ichor: { life: .32, count: 8, speed: 51, colors: ['#a65850', '#7e3d40', '#d17d63'] },
+} as const;
+let sparks: { p: Point; z: number; age: number; kind: keyof typeof bursts }[] = [];
 
 type Overlay = 'chronicle' | 'spells' | 'shop';
 interface Dialogue { actor: Actor; line: string }
@@ -56,6 +68,7 @@ let paperOpen = false, packOpen = false, resetArmed = false;
 let messages: Message[] = [], banner = '', bannerUntil = 0;
 let controls: (Box & { run: () => void })[] = [];
 let drag: { id: number; entry: Pack; start: Point; moved: boolean } | null = null, swallowClick = false;
+let steer: { id: number; button: number; since: number; origin: Point; dragged: boolean } | null = null;
 const keys = new Set<string>(), mouse = { x: 0, y: 0, shown: false };
 const cameraAt = (p: Anchor) => {
   const at = project(p.x, p.y, p.z);
@@ -153,8 +166,8 @@ function move(a: Actor, dx: number, dy: number, dt: number, speed: number) {
   }
   if (!slid && !step(a, dx, dy) &&
       !(Math.abs(dx) >= Math.abs(dy) ? step(a, dx, 0) || step(a, 0, dy) : step(a, 0, dy) || step(a, dx, 0))) return false;
-  a.direction = directionOf(dx, dy);
-  a.gait += dt * (speed > 3.8 ? 19 : 14);
+  if (!a.swing) a.direction = directionOf(dx, dy);
+  a.gait += dt * (5.9 + speed * 2.35);
   return true;
 }
 
@@ -162,6 +175,15 @@ function inputMotion(): Point {
   const h = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
   const v = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
   return { x: h + v, y: v - h };
+}
+
+function steeringMotion() {
+  const p = screen(hero, camera);
+  const dx = mouse.x - p.x, dy = mouse.y - p.y;
+  const pixels = Math.hypot(dx, dy);
+  const horizontal = dx / scaleX, vertical = dy / scaleY;
+  return { x: pixels > 4 ? (vertical + horizontal) / 2 : 0,
+    y: pixels > 4 ? (vertical - horizontal) / 2 : 0, running: pixels > 35 };
 }
 
 function stop() {
@@ -181,10 +203,12 @@ function walkTo(target: Anchor, run?: () => void) {
 
 function beginJump() {
   if (leap) return;
-  const m = inputMotion();
+  const keyboard = inputMotion();
+  const pointerAim = steer && !keyboard.x && !keyboard.y ? steeringMotion() : undefined;
+  const m = pointerAim ?? keyboard;
   if (!m.x && !m.y && path.length) { m.x = path[0].x - hero.x; m.y = path[0].y - hero.y; }
   const len = Math.hypot(m.x, m.y);
-  const speed = keys.has('shift') ? 5.5 : 4.35;
+  const speed = keys.has('shift') || pointerAim?.running ? 5.5 : 4.35;
   leap = { from: { x: hero.x, y: hero.y }, velocity: { x: len ? m.x / len * speed : 0, y: len ? m.y / len * speed : 0 }, age: 0, z: hero.z };
   if (len) hero.direction = directionOf(m.x, m.y);
   stop();
@@ -215,6 +239,14 @@ function updateJump(dt: number) {
   sparks.push({ p: { ...hero }, z: hero.z, age: 0, kind: 'land' });
 }
 
+function impact(at: Point) {
+  const p = project(at.x - hero.x, at.y - hero.y);
+  const length = Math.hypot(p.x, p.y);
+  punch = length ? { x: -p.x / length * 3, y: -p.y / length * 3, until: last + 155 } :
+    { x: 2, y: -2, until: last + 155 };
+  frozenUntil = last + hitStopMs;
+}
+
 function damage(enemy: Enemy, amount: number) {
   const a = enemy.body;
   if (a.hp <= 0) return;
@@ -241,11 +273,25 @@ function strike(target?: Enemy) {
     .sort((a, b) => distance(a.body, hero) - distance(b.body, hero))[0];
   const close = foe && distance(hero, foe.body) <= 1.52 && Math.abs(foe.body.z - hero.z) <= 5;
   if (close) hero.direction = directionOf(foe.body.x - hero.x, foe.body.y - hero.y);
-  hero.swing = .33;
+  melee = close ? foe : null;
+  hero.swing = swingLength;
   swingCooldown = .48;
   combat = true;
   sound('sword');
-  if (close) damage(foe, (items[gear.weapon ?? 'Crowns'].power ?? 4) + Math.floor(xp / 40));
+}
+
+function updateMelee(dt: number) {
+  if (!melee || hero.swing - dt > swingContact) return false;
+  const target = melee;
+  melee = null;
+  const a = target.body;
+  if (!a.hp || leap || distance(a, hero) > 1.68 || Math.abs(a.z - hero.z) > 5) return false;
+  hero.swing = swingContact - .001;
+  damage(target, (items[gear.weapon ?? 'Crowns'].power ?? 4) + Math.floor(xp / 40));
+  sparks.push({ p: { ...a }, z: a.z + 23, age: 0, kind: 'steel' },
+    { p: { ...a }, z: a.z + 21, age: 0, kind: 'ichor' });
+  impact(a);
+  return true;
 }
 
 function cast(index: number) {
@@ -356,7 +402,7 @@ function updateEnemies(dt: number) {
     if (enemy.windup > 0) {
       enemy.windup = Math.max(0, enemy.windup - dt);
       if (enemy.windup > 0) continue;
-      a.swing = .33;
+      a.swing = swingLength;
       enemy.cooldown = enemy === boss ? 1.05 : 1.35;
       if (sameTier && d < reach + .35 && air < 7 && hero.hp > 0) {
         const hit = Math.max(2, enemy.damage - armor());
@@ -400,11 +446,12 @@ function updateMagic(dt: number) {
     bolt.p.y += bolt.v.y * dt;
     const struck = enemies.find(e => e.body.hp > 0 && distance(e.body, bolt.p) < .67 && Math.abs(e.body.z - bolt.z) < 11);
     if (struck) damage(struck, 25);
-    if (struck || blocked(bolt.p)) {
-      sparks.push({ p: bolt.p, z: bolt.z + 16, age: 0, kind: 'fire' });
+    if (struck || blocked(bolt.p) || bolt.age >= .88) {
+      sparks.push({ p: bolt.p, z: bolt.z + 21, age: 0, kind: 'fire' });
+      impact(bolt.p);
       return false;
     }
-    return bolt.age < .88;
+    return true;
   });
   if (time - lastThreat > 3.1) mana = Math.min(maxMana, mana + dt * (blessed ? 1.12 : .72));
 }
@@ -416,24 +463,34 @@ function update(dt: number) {
     leap = null;
     air = 0;
     combat = false;
+    melee = null;
     stop();
     announce('Mara pulled you from the tide.');
   }
   if (!isModal()) {
+    if (updateMelee(dt)) return;
     if (leap) updateJump(dt);
     else {
       let m = inputMotion();
       const keyMove = !!(m.x || m.y);
+      const mouseMove = steer && !keyMove ? steeringMotion() : undefined;
       if (keyMove) stop();
+      else if (mouseMove) m = mouseMove;
       else {
         if (selected?.body.hp && !path.length && distance(hero, selected.body) > 1.48) path = route(hero, selected.body, 1.37);
         while (path.length && distance(hero, path[0]) < .055) path.shift();
         if (path.length) m = { x: path[0].x - hero.x, y: path[0].y - hero.y };
       }
-      const sprint = keys.has('shift');
-      if (move(hero, m.x * (keyMove ? 100 : 1), m.y * (keyMove ? 100 : 1), dt, sprint ? 6.15 : 4.35)) {
+      const sprint = keys.has('shift') || mouseMove?.running;
+      const speed = sprint ? 6.15 : mouseMove ? 2.8 : 4.35;
+      const inputScale = keyMove ? 100 : 1;
+      if (move(hero, m.x * inputScale, m.y * inputScale, dt, speed)) {
         stepClock -= dt;
-        if (stepClock <= 0) { sound('step'); stepClock = sprint ? .18 : .26; }
+        if (stepClock <= 0) {
+          sound('step');
+          stepClock = sprint ? .16 : .26;
+          if (sprint) sparks.push({ p: { ...hero }, z: hero.z, age: 0, kind: 'dust' });
+        }
       } else {
         hero.gait = 0;
         if (dt && path.length) path = [];
@@ -467,7 +524,7 @@ function update(dt: number) {
   const darkness = night ? .86 : inRoom ? .42 : .065;
   dark += clamp(darkness - dark, -dt * 2, dt * 2);
   messages = messages.filter(m => (m.age += dt) < 2.4);
-  if (!isModal()) sparks = sparks.filter(spark => (spark.age += dt) < .66);
+  if (!isModal()) sparks = sparks.filter(spark => (spark.age += dt) < bursts[spark.kind].life);
   crackle -= dt;
   if (crackle <= 0) {
     const nearest = Math.min(...props.filter(p => p.kind === 'fire' || p.kind === 'brazier').map(p => distance(hero, p)));
@@ -548,7 +605,9 @@ function restore(state: Snapshot) {
   ({ gear, bag, mana, xp, light, blessed, returned, seaFound, night } = state);
   Object.assign(camera, cameraAt(hero));
   leap = null;
-  air = swingCooldown = 0;
+  air = swingCooldown = frozenUntil = 0;
+  punch.until = 0;
+  melee = steer = null;
   lastThreat = time - 4;
   insideLast = inside(hero);
   fade = insideLast ? .06 : 1;
@@ -598,7 +657,7 @@ function action(b: Box, text: string, run: () => void, enabled = true) {
 function paintDialogue() {
   if (!dialogue) return;
   const { actor: npc, line } = dialogue, p = screen(npc, view);
-  const x = clamp(p.x, 136, width - 136), y = clamp(p.y - 99, 12, height - 94);
+  const x = clamp(p.x, 136, width - 136), y = clamp(p.y - 114, 12, height - 94);
   const name = names[npc.role as keyof typeof names];
   label(name, x, y, '#f6c586', 12, 'center');
   const lines = wrap(line, 252);
@@ -698,17 +757,18 @@ const inspection: Record<Prop['kind'], string> = {
   web: 'Webs fill the cracks in the old stones.',
 };
 const bounds: Partial<Record<Prop['kind'], [number, number]>> = {
-  boat: [23, 16], chest: [10, 19], gate: [15, 51], stall: [23, 43], fire: [11, 18], column: [9, 45],
-  ritual: [17, 12], altar: [12, 23], grave: [7, 17], brazier: [9, 32], oak: [23, 52], dead: [14, 49],
+  boat: [28, 23], chest: [14, 25], gate: [15, 51], stall: [23, 43], fire: [11, 18], column: [9, 45],
+  ritual: [17, 12], altar: [12, 23], grave: [7, 17], brazier: [9, 32], oak: [28, 61], dead: [25, 56],
   box: [8, 14], barrel: [7, 13], wallX: [6, 32], wallY: [6, 32],
 };
 const depth = (p: Anchor) => p.x + p.y + p.z * .012;
 
-function draw() {
-  const aim = cameraAt(hero);
-  camera.x += (aim.x - camera.x) * .14;
-  camera.y += (aim.y - camera.y) * .14;
-  Object.assign(view, { x: Math.round(camera.x), y: Math.round(camera.y) });
+function draw(dt: number) {
+  const aim = cameraAt(hero), blend = 1 - Math.exp(-dt * 9);
+  camera.x += (aim.x - camera.x) * blend;
+  camera.y += (aim.y - camera.y) * blend;
+  const recoil = clamp((punch.until - last) / 110, 0, 1);
+  Object.assign(view, { x: Math.round(camera.x + punch.x * recoil), y: Math.round(camera.y + punch.y * recoil) });
   drawGround(view, time);
   const layers: { depth: number; paint: () => void }[] = [], lights: Light[] = [];
   for (const o of props) {
@@ -749,8 +809,14 @@ function draw() {
     const p = project(bolt.p.x, bolt.p.y, bolt.z + 21);
     lights.push({ x: view.x + p.x, y: view.y + p.y, radius: 39, strength: 1.46 });
   }
+  for (const spark of sparks) {
+    if (spark.kind !== 'fire') continue;
+    const p = project(spark.p.x, spark.p.y, spark.z);
+    lights.push({ x: view.x + p.x, y: view.y + p.y, radius: 53 - spark.age * 70,
+      strength: 1.6 * (1 - spark.age / bursts.fire.life) });
+  }
   lighting(dark, lights, view);
-  if (hero.swing && gear.weapon) slash(me.x, me.y - air, hero.direction, 1 - hero.swing / .33);
+  if (hero.swing && gear.weapon) slash(me.x, me.y - air, hero.direction, 1 - hero.swing / swingLength);
   for (const bolt of projectiles) {
     const p = project(bolt.p.x, bolt.p.y, bolt.z + 21), x = view.x + p.x, y = view.y + p.y;
     for (let i = 5; i >= 1; i--) {
@@ -762,14 +828,22 @@ function draw() {
     rect(x - 1, y - 1, 3, 2, '#fff3ae');
   }
   for (const s of sparks) {
-    const p = project(s.p.x, s.p.y, s.z), movement = s.age * 41;
-    for (let i = 0; i < 13; i++) {
-      const x = view.x + p.x + Math.cos(i * 2.39) * movement;
-      const y = view.y + p.y + Math.sin(i * 2.39) * movement * .45 - (s.kind === 'mend' ? 12 + movement : movement * .21);
-      rect(x, y, 1 + Number(i % 3 === 0), 1 + Number(i % 4 === 0),
-        s.kind === 'land' ? '#af9b81' : i % 3 ? '#ffc874' : '#fff1ac');
+    const p = project(s.p.x, s.p.y, s.z);
+    const { life, count, speed, colors } = bursts[s.kind];
+    const progress = s.age / life;
+    g.globalAlpha = Math.min(1, (1 - progress) * 2.8);
+    for (let i = 0; i < count; i++) {
+      const angle = i * 2.39996 + s.p.x;
+      const movement = (2 + s.age * speed) * (.62 + i % 5 * .16);
+      const x = view.x + p.x + Math.cos(angle) * movement;
+      const lift = s.kind === 'ichor' ? 27 * s.age - 139 * s.age ** 2 :
+        s.kind === 'mend' ? 12 + movement : movement * .37;
+      const y = view.y + p.y + Math.sin(angle) * movement * .48 - lift;
+      const size = i % 4 === 0 && progress < .55 ? 2 : 1;
+      rect(x, y, size, size, colors[i % colors.length]);
     }
   }
+  g.globalAlpha = 1;
   const floatingLabels: Box[] = [];
   for (const e of enemies) {
     const a = e.body;
@@ -833,11 +907,13 @@ function draw() {
 }
 
 function frame(now: number) {
-  const dt = last ? Math.min((now - last) / 1000, .047) : 0;
+  const dt = last ? clamp((now - Math.max(last, frozenUntil)) / 1000, 0, .047) : 0;
   last = now;
-  time += dt;
-  update(dt);
-  draw();
+  if (dt) {
+    time += dt;
+    update(dt);
+  }
+  draw(now < frozenUntil ? 0 : dt);
   requestAnimationFrame(frame);
 }
 
@@ -857,6 +933,32 @@ function pointedEnemy() {
   return enemies.filter(e => e.body.hp > 0 && hits(e.body)).sort((a, b) => depth(b.body) - depth(a.body))[0];
 }
 
+function pointedLocal() {
+  return locals.filter(a => hits(a)).sort((a, b) => depth(b) - depth(a))[0];
+}
+
+function pointedCorpse() {
+  return enemies.find(e => !e.body.hp && !e.claimed && hits(e.body, true));
+}
+
+function pointedProp() {
+  return props.filter(p => {
+    if (p.kind === 'roof' || p.cutaway && insideLast || !insideLast && ['altar', 'books'].includes(p.kind) ||
+        p.id === 'sanctuary' && !insideLast) return false;
+    const at = project(p.x, p.y, p.z), [w, h] = bounds[p.kind] ?? [6, 12];
+    return within(mouse, { x: at.x + view.x - w, y: at.y + view.y - h, w: 2 * w, h: h + 7 });
+  }).sort((a, b) => {
+    const priority = (p: Prop) => p.kind === 'gate' || p.kind === 'chest' ? 1 : 0;
+    return priority(b) - priority(a) || depth(b) - depth(a);
+  })[0];
+}
+
+function walkToPointer() {
+  const target = unproject(mouse.x, mouse.y, view);
+  stop();
+  walkTo({ ...target, z: terrain(target.x, target.y) ?? hero.z });
+}
+
 function interact(at: Anchor, run: () => void) {
   stop();
   if (leap) return;
@@ -866,12 +968,17 @@ function interact(at: Anchor, run: () => void) {
 
 function closeAll() {
   paperOpen = packOpen = resetArmed = false;
-  overlay = dialogue = drag = null;
+  overlay = dialogue = drag = steer = null;
 }
 
 const itemAtMouse = () => bag.slice().reverse().find(entry => within(mouse, itemBox(entry)));
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointermove', e => {
   pointer(e);
+  if (steer?.id === e.pointerId) {
+    if (!(e.buttons & (steer.button === 2 ? 2 : 1))) steer = null;
+    else if (distance(mouse, steer.origin) > 4) steer.dragged = true;
+  }
   if (drag && distance(mouse, drag.start) > 3) drag.moved = true;
 });
 canvas.addEventListener('pointerleave', () => { mouse.shown = false; });
@@ -879,14 +986,31 @@ canvas.addEventListener('pointerdown', e => {
   pointer(e);
   unlock();
   swallowClick = false;
+  if (!isModal() && !steer && (e.button === 2 || e.button === 0 &&
+    !hits(hero) && !pointedLocal() && !pointedEnemy() && !pointedCorpse() && !pointedProp())) {
+    stop();
+    steer = { id: e.pointerId, button: e.button, since: performance.now(), origin: { ...mouse }, dragged: false };
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   if (e.button !== 0 || !packOpen || !within(mouse, pocket)) return;
   const entry = itemAtMouse();
   if (!entry) return;
   drag = { id: e.pointerId, entry, start: { ...mouse }, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
-canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('lostpointercapture', () => { drag = steer = null; });
+canvas.addEventListener('pointercancel', () => { drag = steer = null; });
 canvas.addEventListener('pointerup', e => {
+  if (steer?.id === e.pointerId) {
+    pointer(e);
+    const { button, since, dragged } = steer;
+    steer = null;
+    if (button === 0) {
+      swallowClick = true;
+      if (!dragged && performance.now() - since < 180 && !isModal() && !leap) walkToPointer();
+    }
+  }
   if (!drag || drag.id !== e.pointerId) return;
   pointer(e);
   const { entry, moved } = drag;
@@ -914,7 +1038,7 @@ canvas.addEventListener('click', e => {
   if (paperOpen && within(mouse, paper) || overlay && within(mouse, book)) return;
   if (isModal()) { closeAll(); return; }
 
-  const npc = locals.filter(a => hits(a)).sort((a, b) => depth(b) - depth(a))[0];
+  const npc = pointedLocal();
   const enemy = pointedEnemy();
   if (enemy && (!npc || depth(enemy.body) > depth(npc))) {
     if (leap) return;
@@ -925,7 +1049,7 @@ canvas.addEventListener('click', e => {
     return;
   }
   if (npc) { interact(npc, () => speak(npc)); return; }
-  const fallen = enemies.find(e => !e.body.hp && !e.claimed && hits(e.body, true));
+  const fallen = pointedCorpse();
   if (fallen) {
     interact(fallen.body, () => {
       fallen.claimed = true;
@@ -937,15 +1061,7 @@ canvas.addEventListener('click', e => {
     });
     return;
   }
-  const mark = props.filter(p => {
-    if (p.kind === 'roof' || p.cutaway && insideLast || !insideLast && ['altar', 'books'].includes(p.kind) ||
-        p.id === 'sanctuary' && !insideLast) return false;
-    const at = project(p.x, p.y, p.z), [w, h] = bounds[p.kind] ?? [6, 12];
-    return within(mouse, { x: at.x + view.x - w, y: at.y + view.y - h, w: 2 * w, h: h + 7 });
-  }).sort((a, b) => {
-    const priority = (p: Prop) => p.kind === 'gate' || p.kind === 'chest' ? 1 : 0;
-    return priority(b) - priority(a) || depth(b) - depth(a);
-  })[0];
+  const mark = pointedProp();
   if (mark) {
     if (mark.kind === 'gate' && mark.open) {
       say(inspection.gate.replace('binds', 'once bound'), mark);
@@ -956,10 +1072,7 @@ canvas.addEventListener('click', e => {
     else say(inspection[mark.kind].replaceAll('’', "'"), mark);
     return;
   }
-  if (hits(hero) || leap) return;
-  const target = unproject(mouse.x, mouse.y, view);
-  stop();
-  walkTo({ ...target, z: terrain(target.x, target.y) ?? hero.z });
+  if (!hits(hero) && !leap) walkToPointer();
 });
 canvas.addEventListener('dblclick', e => {
   pointer(e);
@@ -979,7 +1092,7 @@ window.addEventListener('keydown', e => {
   if (key === 'escape') { closeAll(); stop(); }
   if (key === 'b' || key === 'i') {
     if (leap) return;
-    overlay = dialogue = null;
+    overlay = dialogue = steer = null;
     if (key === 'b') paperOpen = !paperOpen;
     else packOpen = !packOpen;
     stop();
@@ -998,6 +1111,6 @@ window.addEventListener('keydown', e => {
   if (key === '1' || key === '2' || key === '3') cast(Number(key) - 1);
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', () => { keys.clear(); drag = steer = null; });
 
 requestAnimationFrame(frame);
