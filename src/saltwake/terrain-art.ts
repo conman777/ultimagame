@@ -1,6 +1,6 @@
 import { hash, rng } from '../random';
 import { bake, g, line, poly, rect } from './draw';
-import { height, project, surface, terrain, width, type Surface, type View } from './world';
+import { height, mapHeight, mapWidth, pier, project, surface, terrain, width, type Surface, type View } from './world';
 
 const palette: Record<Surface, [number, number, number]> = {
   soil: [76, 57, 44], rock: [71, 73, 71], flag: [85, 88, 82],
@@ -49,10 +49,15 @@ function top(i: number, j: number, z: number) {
     line('#aaa498', x - 11, y, x, y - 5);
     line('#625c53', x - 10, y + 1, x + 1, y - 4);
     line('#514b45', x - 10, y + 2, x + 2, y - 4);
-    if (j === 13) {
+    if (j === 14) {
       line('#b0a691', x - 10, y, x, y + 5);
       line('#695e52', x - 10, y + 2, x, y + 7);
     }
+  }
+  if (pier(i, j)) {
+    line('#868c83', x - 8, y + 1, x, y + 5);
+    line('#595e68', x + 1, y + 5, x + 9, y + 1);
+    rect(x - 2, y - 2, 3, 1, '#a4a08c');
   }
   const moss = material !== 'floor' && random() > .65;
   const mx = x + (random() - .5) * 9;
@@ -72,7 +77,7 @@ function exposed(i: number, j: number, z: number, axis: 'x' | 'y') {
   const random = rng(hash(i, j, sign + 28));
   const coast = next === null;
   const depth = z - (next ?? -11);
-  const color = coast ? (sign === 1 ? [41, 41, 67] : [48, 51, 79]) :
+  const color = coast ? (sign === 1 ? [39, 43, 79] : [49, 54, 91]) :
     (sign === 1 ? [64, 61, 56] : [74, 73, 64]);
   const pts: number[] = [];
   for (let t = 0; t <= 12; t += 2) {
@@ -83,15 +88,22 @@ function exposed(i: number, j: number, z: number, axis: 'x' | 'y') {
       xx + sign * 4 + ledge, yy + depth - 2 + random() * 5, xx + ledge, yy + depth + random() * 3]);
     line(shade(color, 12 + random() * 13), xx, yy + 1, xx + ledge * .45, yy + depth * .43);
     line(shade(color, -11), xx + 1, yy + depth * .48, xx + ledge + 2, yy + depth + 1);
-    if (coast && random() > .53) line('#454968', xx + ledge - 1, yy + depth + 3, xx + ledge + 3, yy + depth + 3);
+    if (coast) {
+      line(shade(color, 16 + random() * 8), xx - 1, yy + 3, xx + ledge - 1, yy + depth - 2);
+      if (random() > .36) {
+        const surf = yy + depth + 3 + random() * 2;
+        line(random() > .62 ? '#6a7b92' : '#4b587f', xx + ledge - 1, surf, xx + ledge + 3, surf);
+        rect(xx + ledge + 3, surf + 2, 2, 1, '#414e72');
+      }
+    }
   }
   for (let i = 2; i < pts.length; i += 2) line(shade(color, 22), pts[i - 2], pts[i - 1], pts[i], pts[i + 1]);
 }
 
-const land = bake(670, 360, () => {
-  g.translate(320, 25);
-  for (let depth = 0; depth < 48; depth++) {
-    for (let x = 0; x < 26; x++) {
+const land = bake(1080, 565, () => {
+  g.translate(450, 25);
+  for (let depth = 0; depth < mapWidth + mapHeight; depth++) {
+    for (let x = 0; x < mapWidth; x++) {
       const y = depth - x, z = terrain(x, y);
       if (z === null) continue;
       exposed(x, y, z, 'x');
@@ -143,5 +155,5 @@ export function drawGround(view: View, time: number) {
   }
   g.globalAlpha = 1;
   g.drawImage(reefs, Math.round(view.x) - 320, Math.round(view.y) - 25);
-  g.drawImage(land, Math.round(view.x) - 320, Math.round(view.y) - 25);
+  g.drawImage(land, Math.round(view.x) - 450, Math.round(view.y) - 25);
 }

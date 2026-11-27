@@ -1,8 +1,3 @@
-import { box, ink } from '../engine/canvas';
-import { session } from '../engine/session';
-import type { Control, Point } from '../types';
-
-// Bitmap lettering and ornamental UI. All glyph masks also define their own outline.
 const glyphs = {
   A:'..X../.X.X./.X.X./.XXX./.X.X./.X.X./XX.XX', B:'XXX./.X.X/.X.X/.XX./.X.X/.X.X/XXX.',
   C:'.XXX/X..X/X.../X.../X.../X..X/.XX.', D:'XXX./.X.X/.X.X/.X.X/.X.X/.X.X/XXX.',
@@ -41,42 +36,27 @@ const glyphs = {
   '?':'XX./..X/..X/.X./.X./.../.X.', '/':'..X/..X/.X./.X./X../X../...',
   '-':'.../.../.../XXX/.../.../...', '+':'.../.X./.X./XXX/.X./.X./...',
   '×':'.../.../X.X/.X./X.X/.../...', '<':'.../..X/.X./X../.X./..X/...',
-  '>':'.../X../.X./..X/.X./X../...', ' ':'..'
+  '>':'.../X../.X./..X/.X./X../...', ' ':'..', '(':'..X/.X./.X./.X./.X./.X./..X', ')':'X../.X./.X./.X./.X./.X./X..'
 };
-const font = Object.fromEntries(Object.entries(glyphs).map(([c,s])=>{
-  const rows=s.split('/'), width=rows[0].length+1, marks: Point[]=[];
-  rows.forEach((row,y)=>[...row].forEach((a,x)=>{if(a==='X') marks.push([x,y]);}));
-  return [c,{width,marks}];
-}));
-export const goldText='#f8e830';
-export const textWidth=(s: string)=>[...s].reduce((w,c)=>w+(font[c]||font['?']).width,0);
-export function lettering(s: string,x: number,y: number,color=goldText,scale=1,edge=ink) {
-  const marks: Point[]=[];
-  for(const c of s) {
-    const glyph=font[c]||font['?'];
-    for(const [a,b] of glyph.marks) marks.push([x+a*scale,y+b*scale]);
-    x+=glyph.width*scale;
-  }
-  for(const [a,b] of marks) box(a-1,b-1,scale+2,scale+2,edge);
-  for(const [a,b] of marks) box(a,b,scale,scale,color);
-}
-export function wrapText(text: string,maxWidth: number) {
-  const lines=[];
-  let line='';
-  for(const word of text.split(' ')){
-    const attempt=line?line+' '+word:word;
-    if(line && textWidth(attempt)>maxWidth){lines.push(line);line=word;}
-    else line=attempt;
-  }
-  lines.push(line);
-  return lines;
-}
-export function action(label: string,x: number,y: number,run: () => void,color=goldText): Control {
-  const width=textWidth(label);
-  const hot=session.mouse.x>=x-2&&session.mouse.x<=x+width+2&&session.mouse.y>=y-3&&session.mouse.y<y+10;
-  lettering(label,x,y,hot?'#fff6b5':color);
-  const control={x:x-2,y:y-3,w:width+4,h:13,run};
-  session.controls.push(control);
-  return control;
-}
 
+const font = Object.fromEntries(Object.entries(glyphs).map(([letter, mask]) => {
+  const rows = mask.split('/');
+  const pixels: [number, number][] = [];
+  rows.forEach((row, y) => [...row].forEach((pixel, x) => { if (pixel === 'X') pixels.push([x, y]); }));
+  return [letter, { advance: rows[0].length + 1, pixels }];
+}));
+export const glyph = (letter: string) => font[letter === '−' ? '-' : letter] ?? font['?'];
+export const textWidth = (value: string) => [...value].reduce((sum, letter) => sum + glyph(letter).advance, 0);
+export function wrap(value: string, width: number) {
+  const rows: string[] = [];
+  let current = '';
+  for (const word of value.split(' ')) {
+    const joined = current ? current + ' ' + word : word;
+    if (current && textWidth(joined) > width) {
+      rows.push(current);
+      current = word;
+    } else current = joined;
+  }
+  if (current) rows.push(current);
+  return rows;
+}

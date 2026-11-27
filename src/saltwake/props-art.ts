@@ -1,5 +1,5 @@
 import { rng } from '../random';
-import { g, line, oval, poly, rect } from './draw';
+import { bake, g, line, oval, poly, rect } from './draw';
 import { shade } from './terrain-art';
 import { project, type Prop, type View } from './world';
 
@@ -141,10 +141,42 @@ function fire(x: number, y: number, t: number, r: () => number, small = false) {
   }
 }
 
-export function drawProp(o: Prop, view: View, t: number) {
+function paintProp(o: Prop, view: View, t: number) {
   const p = project(o.x, o.y, o.z), x = view.x + p.x, y = view.y + p.y;
   const r = rng(o.seed);
   switch (o.kind) {
+    case 'bollard':
+      stoneBox(x, y, 4, 3);
+      for (let i = -2; i <= 2; i++) rect(x + i, y - 10, 1, 9, shade([101, 86, 66], -i * 9));
+      oval(x, y - 10, 2, 1, '#b5a47d');
+      break;
+    case 'stall': {
+      oval(x + 5, y, 27, 9, '#322d29');
+      for (const [dx, dy] of [[-19, 0], [19, 4], [3, -11]]) {
+        line('#48372e', x + dx, y + dy, x + dx, y + dy - 35, 3);
+        line('#987554', x + dx, y + dy - 2, x + dx, y + dy - 32);
+      }
+      stoneBox(x, y + 4, 17, 10, [112, 76, 51]);
+      for (let i = 0; i < 6; i++) {
+        const xx = x - 12 + i * 5, yy = y - 7 + Math.abs(i - 2);
+        oval(xx, yy, 2, 2, i % 2 ? '#774d72' : '#49866c');
+        rect(xx, yy - 4, 1, 2, '#c9a676');
+      }
+      for (let i = 0; i < 8; i++) {
+        const xx = x - 21 + i * 5, yy = y - 37 + i * .6;
+        poly(i % 2 ? '#99503b' : '#b19164', [xx, yy, xx + 21, yy - 12, xx + 26, yy - 11, xx + 5, yy + 1]);
+        rect(xx, yy + 1, 5, 4, i % 2 ? '#66333a' : '#806240');
+        rect(xx + 1, yy + 5, 3, 1, i % 2 ? '#b26448' : '#c4a670');
+      }
+      break;
+    }
+    case 'books':
+      stoneBox(x, y, 8, 6);
+      for (let i = 0; i < 3; i++) {
+        stoneBox(x + i * 3 - 3, y - 7 - i, 3, 2, i % 2 ? [117, 64, 52] : [76, 109, 96]);
+        rect(x + i * 3 - 1, y - 6 - i, 2, 1, '#ccb883');
+      }
+      break;
     case 'oak':
     case 'dead': wood(x, y, r, o.kind === 'oak'); break;
     case 'boulder':
@@ -164,6 +196,8 @@ export function drawProp(o: Prop, view: View, t: number) {
       for (let i = 0; i < 3; i++) line('#aa8558', x - 14 + i * 10, by - 4 - i * 2, x - 11 + i * 10, by + 5 - i * 3, 2);
       line('#ab8962', x - 8, by - 13, x + 9, by + 7);
       line('#a07b54', x + 9, by + 7, x + 13, by + 12, 2);
+      const mooring = project(10.55, 18.6);
+      line('#857252', x + 17, by - 11, view.x + mooring.x, view.y + mooring.y - 7);
       break;
     }
     case 'box':
@@ -228,12 +262,16 @@ export function drawProp(o: Prop, view: View, t: number) {
           x, y - 51, x, y - 43, x + side * 10, y + side * 5 - 29, x + side * 12, y + side * 6 - 27]);
         line('#9c9d8b', x + side * 15, y + side * 8 - 36, x, y - 50);
       }
+      if (!o.open) {
+        poly('#352b29', [x - 11, y - 6, x - 11, y - 29, x, y - 43, x + 10, y - 29, x + 10, y + 5]);
+        for (let i = -9; i <= 9; i += 3) {
+          line(i % 2 ? '#6f5943' : '#53443b', x + i, y + i / 2 - 1, x + i, y - 41 + Math.abs(i) * 1.3, 2);
+        }
+        line('#899080', x - 10, y - 19, x + 10, y - 9, 2);
+        rect(x + 1, y - 14, 3, 4, '#b39459');
+      }
       break;
     case 'roof': roof(view, r); break;
-    case 'plinth':
-      stoneBox(x, y, 7, 8);
-      line('#9ca892', x - 4, y - 8, x + 3, y - 8);
-      break;
     case 'altar':
       stoneBox(x, y, 10, 3);
       stoneBox(x, y - 3, 6, 9);
@@ -252,15 +290,35 @@ export function drawProp(o: Prop, view: View, t: number) {
       line('#535e58', x - 2, y - 9, x + 2, y - 10);
       break;
     case 'chest':
-      stoneBox(x, y, 9, 8, [91, 66, 48]);
+      stoneBox(x, y, 9, 8, o.id === 'sea' || o.id === 'relic' ? [131, 96, 48] : [91, 66, 48]);
       poly(o.open ? '#2b2424' : '#79624c', [x - 8, y - 8, x, y - 13, x + 8, y - 9, x, y - 5]);
       if (o.open) poly('#6c5343', [x - 8, y - 8, x - 9, y - 16, x - 1, y - 20, x, y - 13]);
       line('#aa9670', x - 8, y - 7, x, y - 4);
       rect(x - 5, y - 5, 3, 3, '#bfad78');
+      if (o.id === 'sea' || o.id === 'relic') {
+        line('#d7b567', x - 7, y - 6, x - 7, y + 1);
+        line('#a27a45', x + 5, y - 6, x + 5, y + 1);
+        if (!o.open && Math.sin(t * 3) > .65) rect(x - 5, y - 6, 1, 1, '#fff0a5');
+      }
       break;
     case 'web':
       for (let i = 0; i < 7; i++) line('#92958a', x - 5, y - 27, x + 4 + i, y - 25 + i * 3);
       for (let i = 0; i < 3; i++) line('#7c837a', x + i * 3, y - 26, x + i * 3, y - 21 + i * 3);
       break;
   }
+}
+
+const animated = new Set<Prop['kind']>(['boat', 'chest', 'fire', 'brazier', 'ritual', 'altar', 'gate']);
+const scenery = new WeakMap<Prop, HTMLCanvasElement>();
+
+export function drawProp(o: Prop, view: View, time: number) {
+  if (animated.has(o.kind)) { paintProp(o, view, time); return; }
+  const p = project(o.x, o.y, o.z);
+  const x = o.kind === 'roof' ? 100 : 54, y = o.kind === 'roof' ? 104 : 78;
+  let sprite = scenery.get(o);
+  if (!sprite) {
+    sprite = bake(x * 2, y + 18, () => paintProp(o, { x: x - p.x, y: y - p.y }, 0));
+    scenery.set(o, sprite);
+  }
+  g.drawImage(sprite, view.x + p.x - x, view.y + p.y - y);
 }

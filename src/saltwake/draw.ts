@@ -1,3 +1,5 @@
+import { glyph, textWidth } from './font';
+
 export const canvas = document.querySelector('canvas')!;
 export let g = canvas.getContext('2d', { alpha: false })!;
 g.imageSmoothingEnabled = false;
@@ -30,13 +32,20 @@ export function oval(x: number, y: number, rx: number, ry: number, color: string
 }
 
 export function label(str: string, x: number, y: number, color = '#f1d7a3', size = 10, align: CanvasTextAlign = 'left') {
-  g.font = `bold ${size}px Georgia, serif`;
-  g.textAlign = align;
-  g.textBaseline = 'top';
-  g.fillStyle = '#121019';
-  g.fillText(str, Math.round(x) + 1, Math.round(y) + 1);
+  const scale = size >= 14 ? 2 : 1, w = textWidth(str) * scale;
+  const start = Math.round(x - (align === 'center' ? w / 2 : align === 'right' ? w : 0));
+  y = Math.round(y);
+  const pixels: [number, number][] = [];
+  let pen = start;
+  for (const letter of str) {
+    const shape = glyph(letter);
+    for (const [dx, dy] of shape.pixels) pixels.push([pen + dx * scale, y + dy * scale]);
+    pen += shape.advance * scale;
+  }
+  g.fillStyle = '#17151f';
+  for (const [xx, yy] of pixels) g.fillRect(xx - 1, yy, scale + 2, scale + 2);
   g.fillStyle = color;
-  g.fillText(str, Math.round(x), Math.round(y));
+  for (const [xx, yy] of pixels) g.fillRect(xx, yy, scale, scale);
 }
 
 export function bake(w: number, h: number, paint: () => void) {

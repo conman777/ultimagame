@@ -1,363 +1,835 @@
 import { canvas, g, label, oval, rect } from './draw';
-import { person, screen, type Actor, type Role } from './people';
+import { textWidth, wrap } from './font';
+import { gearSlots, isItem, items, maxHits, maxMana, spells, startingGear, startingPack, wares, type Gear, type Item, type Pack } from './items';
+import { person, screen, slash, type Actor, type Role } from './people';
 import { drawProp } from './props-art';
 import { muted, sound, toggleSound, unlock } from './sound';
 import { drawGround } from './terrain-art';
-import { bagLatch, cursor, equipment, inventory, lighting, pack, paper, slots, vitals, within, type Item, type Pack } from './ui';
-import { canStep, clamp, distance, ground, height, inside, origin, project, props, route, terrain, unproject, width,
-  type Point, type Prop } from './world';
+import { bagLatch, book, button, closeBox, cursor, equipment, frame as stoneFrame, icon, inventory, itemBox,
+  lighting, pack, paper, pocket, slotBox, slotHint, vitals, within, type Box, type Light } from './ui';
+import { blocked, canStep, clamp, distance, gate, ground, height, inside, obstacle, project, props, route, terrain,
+  unproject, width, type Point, type Prop, type Site } from './world';
 
+const start = { x: 8.1, y: 16.75 };
 const actor = (role: Role, x: number, y: number, hp: number, direction: number): Actor =>
   ({ role, x, y, hp, direction, z: terrain(x, y) ?? 0, gait: 0, swing: 0, flash: 0 });
-const start = { x: 8.65, y: 14.1 };
-const hero = actor('warden', start.x, start.y, 60, 3);
-const ferrier = actor('ferrier', 6.15, 11.86, 100, 7);
-const keeper = actor('keeper', 15.1, 13.15, 100, 1);
-const locals = [ferrier, keeper];
-const drowned = [[20.4, 12.1], [22, 13.4], [23.1, 11.85]].map(([x, y], i) => ({
-  body: actor('drowned', x, y, 32, 1 + i),
-  home: { x, y },
-  cooldown: i * .34,
-}));
-const inventoryItems: Pack[] = [
-  { item: 'Tonic', count: 2 }, { item: 'Bread', count: 2 }, { item: 'Crowns', count: 8 },
-  { item: 'Bone charm', count: 1 }, { item: 'Torch', count: 1 },
+const hero = actor('warden', start.x, start.y, maxHits, 1);
+const mara = actor('ferrier', 6.05, 15, 100, 1);
+const ivo = actor('keeper', 15.0, 12.65, 100, 1);
+const kael = actor('peddler', 9.35, 12.65, 100, 0);
+const locals = [mara, ivo, kael];
+const names = { ferrier: 'Mara the Ferryman', keeper: 'Ivo the Bell Keeper', peddler: 'Kael the Peddler' } as const;
+
+interface Enemy {
+  body: Actor; home: Point; max: number; damage: number; crowns: number;
+  windup: number; cooldown: number; noticed: boolean; claimed: boolean;
+}
+const foe = (role: Role, x: number, y: number, max: number, damage: number, crowns: number): Enemy => ({
+  body: actor(role, x, y, max, 2), home: { x, y }, max, damage, crowns,
+  windup: 0, cooldown: .5, noticed: false, claimed: false,
+});
+const enemies = [
+  foe('drowned', 25.3, 11.65, 34, 8, 5),
+  foe('drowned', 26.25, 14.15, 34, 8, 5),
+  foe('drowned', 28.15, 13.05, 36, 9, 6),
+  foe('stalker', 30.55, 13.05, 46, 11, 9),
+  foe('revenant', 33.3, 12.8, 106, 15, 24),
+  foe('drowned', 38.3, 18.5, 38, 9, 7),
+  foe('stalker', 41.15, 22.95, 52, 12, 12),
 ];
-const view = { ...origin };
-const camera = { ...origin };
-const keys = new Set<string>();
-const mouse = { x: 0, y: 0, shown: false };
-type Dialogue = { actor: Actor; line: string };
-type Message = { actor: Actor | Prop; text: string; age: number; color: string };
-let path: Point[] = [], pending: { target: Point; run: () => void } | null = null;
-let selected: Actor | undefined;
-let dialogue: Dialogue | null = null;
-let messages: Message[] = [];
-let replies: { x: number; y: number; w: number; h: number; run: () => void }[] = [];
-let paperOpen = false, packOpen = false, combat = false, night = false;
-let jumps = 0, jump = 0, jumpOrigin = 0, mana = 30, xp = 0, torch = 0, fade = 1, dark = .11;
-let last = 0, time = 0, swingCooldown = 0, stepClock = 0, crackleClock = 0, insideLast = false;
-let picked = -1;
-let drag: { id: number; from: number; x: number; y: number; moved: boolean } | null = null;
-let swallowClick = false;
+const boss = enemies[4];
+let bag = startingPack(), gear: Gear = { ...startingGear };
+let mana = maxMana, xp = 0, light = 0, blessed = false, returned = false, seaFound = false;
+let path: Point[] = [], pending: { target: Anchor; run: () => void } | null = null;
+let selected: Enemy | undefined, combat = false, night = false, fade = 1, dark = .06;
+let time = 0, last = 0, swingCooldown = 0, stepClock = 0, crackle = 0, lastThreat = -10, insideLast = false;
+let leap: { from: Point; velocity: Point; age: number; z: number } | null = null, air = 0;
+let projectiles: { p: Point; v: Point; z: number; age: number }[] = [];
+let sparks: { p: Point; z: number; age: number; kind: 'mend' | 'fire' | 'land' }[] = [];
 
-function say(text: string, point: Actor | Prop = hero, color = '#f1cc8d') {
-  messages.push({ actor: point, text, color, age: 0 });
+type Overlay = 'chronicle' | 'spells' | 'shop';
+interface Dialogue { actor: Actor; line: string }
+type Anchor = Point & { z: number };
+type Message = { anchor: Anchor; text: string; age: number; lift: number; shift: number; color: string };
+let dialogue: Dialogue | null = null, overlay: Overlay | null = null;
+let paperOpen = false, packOpen = false, resetArmed = false;
+let messages: Message[] = [], banner = '', bannerUntil = 0;
+let controls: (Box & { run: () => void })[] = [];
+let drag: { id: number; entry: Pack; start: Point; moved: boolean } | null = null, swallowClick = false;
+const keys = new Set<string>(), mouse = { x: 0, y: 0, shown: false };
+const cameraAt = (p: Anchor) => {
+  const at = project(p.x, p.y, p.z);
+  return { x: width * .54 - at.x, y: height * .55 - at.y };
+};
+const camera = cameraAt(hero), view = { ...camera };
+const armor = () => (items[gear.shield ?? 'Crowns'].power ?? 0) + (items[gear.armor ?? 'Crowns'].power ?? 0) + Number(blessed) * 2;
+const count = (item: Item) => bag.find(entry => entry.item === item)?.count ?? 0;
+const isModal = () => paperOpen || packOpen || dialogue !== null || overlay !== null;
+
+function say(text: string, at: Actor | Prop = hero, color = '#f2d49c', damage = false) {
+  const nearby = messages.filter(m => distance(m.anchor, at) < .8 && m.age < .65);
+  const i = nearby.length;
+  messages.push({
+    anchor: { x: at.x, y: at.y, z: at.z }, text, color, age: 0,
+    lift: ('kind' in at ? 30 : 54) + (damage ? 9 : 0) + Math.min(i, 3) * 9,
+    shift: damage ? (i % 2 ? -11 : 10) : 0,
+  });
 }
 
-function itemCount(item: Item) { return inventoryItems.find(i => i?.item === item)?.count ?? 0; }
-function addItem(item: Item, count = 1) {
-  const existing = inventoryItems.find(i => i?.item === item);
-  if (existing) existing.count += count;
-  else {
-    const free = slots.findIndex((_, i) => !inventoryItems[i]);
-    if (free < 0) return;
-    inventoryItems[free] = { item, count };
+function announce(text: string) {
+  banner = text;
+  bannerUntil = time + 3.4;
+}
+
+function add(item: Item, amount = 1) {
+  const old = bag.find(entry => entry.item === item);
+  if (old) { old.count += amount; return; }
+  const places = [
+    [105, 19], [104, 59], [66, 58], [18, 60], [111, 39], [22, 13], [56, 38],
+    [90, 65], [14, 42], [92, 15], [79, 40], [40, 29], [55, 65], [118, 71],
+  ];
+  const best = places.reduce((chosen, position) => clearance(position) > clearance(chosen) ? position : chosen);
+  bag.push({ item, count: amount, x: best[0], y: best[1] });
+
+  function clearance([x, y]: number[]) {
+    return Math.min(...bag.map(entry => distance({ x, y }, entry)));
   }
 }
 
-function useItem(index: number) {
-  const entry = inventoryItems[index];
-  if (!entry) return;
-  picked = index;
-  if (entry.item === 'Torch') {
-    torch = torch > 0 ? 0 : 45;
-    sound('flame');
-    return;
-  }
-  if (entry.item !== 'Tonic' && entry.item !== 'Bread') return;
-  if (hero.hp === 60) return;
-  hero.hp = Math.min(60, hero.hp + (entry.item === 'Tonic' ? 24 : 9));
-  if (--entry.count === 0) {
-    delete inventoryItems[index];
-    picked = -1;
-  }
-  sound('item');
+function spend(item: Item, amount = 1) {
+  const index = bag.findIndex(entry => entry.item === item);
+  if (index < 0) return;
+  bag[index].count -= amount;
+  if (bag[index].count <= 0) bag.splice(index, 1);
 }
 
-function heading(a: Actor, dx: number, dy: number) {
-  const p = project(dx * 20, dy * 20);
-  if (p.x || p.y) a.direction = (8 + Math.round(Math.atan2(p.x, p.y) / (Math.PI / 4))) % 8;
+function use(entry: Pack, toggle = true) {
+  const item = entry.item, spec = items[item];
+  if (spec.slot) {
+    const old = gear[spec.slot];
+    if (old && old !== item && !count(old)) add(old);
+    gear[spec.slot] = toggle && gear[spec.slot] === item ? null : item;
+    announce(gear[spec.slot] ? item + ' equipped' : item + ' stowed');
+    sound(item === 'Torch' ? 'flame' : 'item');
+  } else if (spec.restore) {
+    if (spec.restore === 'mana' && mana < maxMana) mana = Math.min(maxMana, mana + spec.amount!);
+    else if (spec.restore === 'hits' && hero.hp < maxHits) hero.hp = Math.min(maxHits, hero.hp + spec.amount!);
+    else { announce(spec.restore === 'hits' ? 'Your HITS are full.' : 'Your MANA is full.'); return; }
+    spend(item);
+    sound('item');
+    announce(item + ' used');
+  }
 }
 
-function move(a: Actor, dx: number, dy: number, dt: number, speed: number, rise: number) {
+function directionOf(dx: number, dy: number) {
+  return (8 + Math.round(Math.atan2(dx - dy, (dx + dy) * .5) / (Math.PI / 4))) % 8;
+}
+
+function step(a: Actor, dx: number, dy: number) {
+  if (Math.abs(dx) + Math.abs(dy) < .001) return false;
+  const z = ground(a) ?? a.z;
+  const next = { x: a.x + dx, y: a.y + dy };
+  if (!canStep(a, next, z)) return false;
+  Object.assign(a, next);
+  a.z = ground(a)!;
+  return true;
+}
+
+function move(a: Actor, dx: number, dy: number, dt: number, speed: number) {
   const len = Math.hypot(dx, dy);
   if (len < .001) return false;
-  heading(a, dx, dy);
-  const stride = Math.min(speed * dt, len);
-  const x = dx / len * stride, y = dy / len * stride;
-  const z = ground(a) ?? a.z;
-  for (const p of [{ x: a.x + x, y: a.y + y }, { x: a.x + x, y: a.y }, { x: a.x, y: a.y + y }]) {
-    if (p.x === a.x && p.y === a.y || !canStep(a, p, z, rise)) continue;
-    a.x = p.x;
-    a.y = p.y;
-    a.gait += dt * (speed > 3.8 ? 21 : 14);
-    return true;
+  const factor = Math.min(speed * dt, len) / len;
+  dx *= factor;
+  dy *= factor;
+  const collision = obstacle({ x: a.x + dx, y: a.y + dy });
+  let slid = false;
+  if (collision) {
+    const d = distance(a, collision);
+    if (d > .001) {
+      const nx = (a.x - collision.x) / d, ny = (a.y - collision.y) / d;
+      const into = Math.min(0, dx * nx + dy * ny);
+      slid = step(a, dx - into * nx, dy - into * ny);
+    }
   }
-  return false;
+  if (!slid && !step(a, dx, dy) &&
+      !(Math.abs(dx) >= Math.abs(dy) ? step(a, dx, 0) || step(a, 0, dy) : step(a, 0, dy) || step(a, dx, 0))) return false;
+  a.direction = directionOf(dx, dy);
+  a.gait += dt * (speed > 3.8 ? 19 : 14);
+  return true;
 }
 
-function walkTo(target: Point, run?: () => void) {
-  path = route(hero, target);
+function inputMotion(): Point {
+  const h = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
+  const v = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
+  return { x: h + v, y: v - h };
+}
+
+function stop() {
+  path = [];
+  pending = null;
+  selected = undefined;
+}
+
+function walkTo(target: Anchor, run?: () => void) {
   pending = run ? { target, run } : null;
-}
-
-function fight(target?: Actor) {
-  if (hero.swing > 0 || swingCooldown > 0 || hero.hp <= 0) return;
-  combat = true;
-  const foe = target ?? drowned.map(g => g.body).filter(g => g.hp > 0)
-    .sort((a, b) => distance(a, hero) - distance(b, hero))[0];
-  hero.swing = .33;
-  swingCooldown = .46;
-  sound('sword');
-  if (!foe || foe.hp <= 0 || distance(foe, hero) > 1.5 || Math.abs(foe.z - hero.z) > 5) return;
-  heading(hero, foe.x - hero.x, foe.y - hero.y);
-  const damage = 11 + Math.floor(xp / 30) * 2 + Math.floor(time * 37) % 3;
-  foe.hp = Math.max(0, foe.hp - damage);
-  foe.flash = .18;
-  say(`−${damage}`, foe, '#ffac80');
-  sound('hit');
-  if (!foe.hp) {
-    xp += 16;
-    addItem('Crowns', 3);
-    say('+16 XP   +3 crowns', foe, '#e6ce91');
-    selected = undefined;
+  path = route(hero, target, run ? 1.28 : .3);
+  if (run && !path.length && (distance(hero, target) > 1.55 || Math.abs(hero.z - target.z) > 6)) {
+    pending = null;
+    say('There is no path from here.', hero);
   }
 }
 
-function requestAttack(foe: Actor) {
+function beginJump() {
+  if (leap) return;
+  const m = inputMotion();
+  if (!m.x && !m.y && path.length) { m.x = path[0].x - hero.x; m.y = path[0].y - hero.y; }
+  const len = Math.hypot(m.x, m.y);
+  const speed = keys.has('shift') ? 5.5 : 4.35;
+  leap = { from: { x: hero.x, y: hero.y }, velocity: { x: len ? m.x / len * speed : 0, y: len ? m.y / len * speed : 0 }, age: 0, z: hero.z };
+  if (len) hero.direction = directionOf(m.x, m.y);
+  stop();
+  sound('jump');
+}
+
+function updateJump(dt: number) {
+  if (!leap) return;
+  const travel = Math.min(dt, .69 - leap.age);
+  leap.age += travel;
+  const { age, from, velocity, z } = leap;
+  const t = age / .69, arc = 81 * t * (1 - t);
+  const next = { x: hero.x + velocity.x * travel, y: hero.y + velocity.y * travel };
+  const surface = terrain(next.x, next.y);
+  if (!blocked(next) && (surface === null || surface <= z + Math.max(4, arc))) Object.assign(hero, next);
+  air = Math.max(0, arc + z - hero.z);
+  const floor = ground(hero);
+  if (t < .5 || floor !== null && z + arc > floor && t < 1) return;
+  if (floor === null || floor < z - 8) {
+    if (t < 1) return;
+    Object.assign(hero, from, { z });
+    hero.hp = Math.max(1, hero.hp - 8);
+    say('The surf cast you back.');
+  } else hero.z = floor;
+  leap = null;
+  air = 0;
+  sound('land');
+  sparks.push({ p: { ...hero }, z: hero.z, age: 0, kind: 'land' });
+}
+
+function damage(enemy: Enemy, amount: number) {
+  const a = enemy.body;
+  if (a.hp <= 0) return;
+  a.hp = Math.max(0, a.hp - amount);
+  a.flash = .14;
+  lastThreat = time;
+  say('−' + amount, a, '#ffc09a', true);
+  sound('hit');
+  const d = distance(hero, a);
+  const knockback = enemy === boss ? .07 : .24;
+  if (d > .01) step(a, (a.x - hero.x) * knockback / d, (a.y - hero.y) * knockback / d);
+  if (!a.hp) {
+    xp += enemy === boss ? 40 : 12;
+    enemy.windup = 0;
+    if (selected === enemy) selected = undefined;
+    if (enemy === boss) announce('Tide Revenant slain. Open the reliquary.');
+    else say('Loot dropped', a, '#e9c97c');
+  }
+}
+
+function strike(target?: Enemy) {
+  if (swingCooldown > 0 || leap) return;
+  const foe = target ?? enemies.filter(e => e.body.hp > 0 && Math.abs(hero.z - e.body.z) <= 5)
+    .sort((a, b) => distance(a.body, hero) - distance(b.body, hero))[0];
+  const close = foe && distance(hero, foe.body) <= 1.52 && Math.abs(foe.body.z - hero.z) <= 5;
+  if (close) hero.direction = directionOf(foe.body.x - hero.x, foe.body.y - hero.y);
+  hero.swing = .33;
+  swingCooldown = .48;
   combat = true;
-  selected = foe;
-  if (distance(hero, foe) <= 1.45) {
-    path = [];
-    pending = null;
-    fight(foe);
-  } else walkTo(foe);
+  sound('sword');
+  if (close) damage(foe, (items[gear.weapon ?? 'Crowns'].power ?? 4) + Math.floor(xp / 40));
+}
+
+function cast(index: number) {
+  const spell = spells[index];
+  if (mana < spell.cost) { announce('Not enough MANA.'); return; }
+  if (index === 1 && hero.hp === maxHits) { announce('Your HITS are full.'); return; }
+  mana -= spell.cost;
+  if (index === 0) {
+    const target = selected?.body ?? pointedEnemy()?.body;
+    const angle = hero.direction * Math.PI / 4;
+    const fallback = { x: hero.x + Math.cos(angle) + Math.sin(angle) / 2, y: hero.y + Math.cos(angle) - Math.sin(angle) / 2 };
+    const aim = target ?? (mouse.shown && !overlay ? unproject(mouse.x, mouse.y, view) : fallback);
+    const d = distance(hero, aim), to = d > .12 ? aim : fallback, n = distance(hero, to);
+    hero.direction = directionOf(to.x - hero.x, to.y - hero.y);
+    projectiles.push({ p: { x: hero.x, y: hero.y }, v: { x: (to.x - hero.x) / n * 10, y: (to.y - hero.y) / n * 10 },
+      z: hero.z + air, age: 0 });
+    sound('flame');
+  } else if (index === 1) {
+    const healed = Math.min(22, maxHits - hero.hp);
+    hero.hp += healed;
+    sparks.push({ p: { ...hero }, z: hero.z, age: 0, kind: 'mend' });
+    say('+' + healed + ' HITS', hero, '#fce0a1');
+    sound('item');
+  } else {
+    light = 45;
+    announce('Grant Light  /  45 seconds');
+    sound('flame');
+  }
+}
+
+const chestLoot: Record<Exclude<Site, 'door' | 'relic'>, [Item, number][]> = {
+  landing: [['Brass Key', 1], ['Crowns', 10]],
+  sanctuary: [['Sanctuary Key', 1], ['Healing Tonic', 1], ['Mana Phial', 1]],
+  sea: [['Tempered Broadsword', 1], ['Mana Phial', 1], ['Crowns', 16]],
+  ridge: [['Obsidian Plate', 1], ['Crowns', 18], ['Mana Phial', 2]],
+};
+
+function open(o: Prop) {
+  if (o.kind === 'gate') {
+    if (o.open) say('The Sanctuary door stands open.', o);
+    else if (count('Brass Key')) {
+      o.open = true;
+      sound('door');
+      say('The Brass Key turns.', o);
+    } else say('The Sanctuary door needs a Brass Key.', o);
+    return;
+  }
+  if (!o.id || o.id === 'door') return;
+  if (o.open) { say('Empty.', o); return; }
+  if (o.id === 'relic' && boss.body.hp > 0) { say('The Tide Revenant seals the reliquary.', o); return; }
+  if (o.id === 'relic' && !count('Sanctuary Key')) { say('The lock bears the Sanctuary seal.', o); return; }
+  o.open = true;
+  sound('chest');
+  if (o.id === 'relic') { add('Tidebell'); announce('Tidebell recovered. Return to Ivo.'); }
+  else {
+    for (const [item, quantity] of chestLoot[o.id]) add(item, quantity);
+    if (o.id === 'sea') seaFound = true;
+    say(chestLoot[o.id][0][0] + ' recovered', o);
+  }
 }
 
 function speak(npc: Actor) {
-  const name = npc === ferrier ? 'Mara, tide tender' : 'Ivo, bell keeper';
-  dialogue = {
-    actor: npc,
-    line: npc === ferrier ? 'Hear that? The bell is ringing under the sea.' : 'The drowned still heed the little bell.',
-  };
-  heading(npc, hero.x - npc.x, hero.y - npc.y);
-  say(name, npc, '#e5c693');
+  stop();
+  npc.direction = directionOf(hero.x - npc.x, hero.y - npc.y);
+  let line: string;
+  if (returned) line = npc === ivo ? 'The bell is silent. Saltwake remembers thy name, Warden.' :
+    npc === mara ? 'Even the surf is still. The bell has come home.' : 'A fair tide at last. Thou hast earned thy rest.';
+  else if (count('Tidebell')) line = npc === ivo ? 'I hear it in thy pack. Give me the Tidebell, and I shall seal the old covenant.' :
+    'That bell maketh no sound, yet I hear it. Bring it to Ivo.';
+  else if (boss.body.hp <= 0) line = npc === ivo ? 'The Revenant has fallen. Open the eastern reliquary with the Sanctuary Key.' :
+    'The mist lifts above the Barrow. Didst thou find what it guarded?';
+  else if (count('Sanctuary Key')) line = npc === ivo ? 'Up the eastern stairs, across the graves. Strike when the Revenant lowers its guard.' :
+    'That silver key is Barrow work. Take a tonic if thou art bound east.';
+  else if (gate.open) line = npc === ivo ? 'The silver key lies inside by the altar. It opens the Barrow reliquary.' :
+    'The sanctuary is open? Then Ivo can lead thee to the bell.';
+  else if (count('Brass Key')) line = npc === ivo ? 'That Brass Key fits the Sanctuary door, just north of this circle.' :
+    'Aye, that is Ivo’s key. Climb the broad steps to the candle circle.';
+  else line = npc === mara ? 'Hear that? The bell is ringing under the sea. Take the Brass Key from my chest west of the fire.' :
+    npc === ivo ? 'Mara keeps the Brass Key in a chest on the quay. Bring it to these doors.' :
+    'Steel, bread, or a light to keep the dead off. What dost thou need?';
+  dialogue = { actor: npc, line: line.replaceAll('’', "'") };
 }
 
-function openChest(chest: Prop) {
-  if (chest.open) {
-    say('Empty.', chest);
-    return;
-  }
-  if (chest.id === 'relic' && !itemCount('Brass key')) {
-    say('A brass lock. The sanctuary may hold its key.', chest);
-    sound('door');
-    return;
-  }
-  chest.open = true;
+function finishChapter() {
+  if (!count('Tidebell') || returned) return;
+  spend('Tidebell');
+  add('Runed Blade');
+  blessed = returned = true;
+  xp += 24;
+  mana = maxMana;
+  hero.hp = maxHits;
+  dialogue = { actor: ivo, line: 'The bell is home. Bear the Runed Blade and my blessing. The drowned shall trouble us no more.' };
+  announce('Chapter I complete  /  Runed Blade and blessing');
   sound('chest');
-  if (chest.id === 'sanctuary') {
-    addItem('Brass key');
-    addItem('Tonic');
-    say('Brass key and healing tonic', chest);
-  } else {
-    addItem('Tidebell');
-    xp += 25;
-    mana = Math.max(0, mana - 8);
-    say('The tidebell is yours.', chest, '#acd9bf');
+}
+
+function updateEnemies(dt: number) {
+  for (const [i, enemy] of enemies.entries()) {
+    const a = enemy.body;
+    if (!a.hp) continue;
+    const d = distance(a, hero);
+    const sameTier = Math.abs(a.z - hero.z) <= 5;
+    const alert = sameTier && d < (enemy.noticed ? 6.2 : 3.8) && distance(hero, enemy.home) < 8;
+    enemy.noticed = alert;
+    enemy.cooldown = Math.max(0, enemy.cooldown - dt);
+    const reach = enemy === boss ? 1.35 : 1.03;
+    if (alert) lastThreat = time;
+    if (enemy.windup > 0) {
+      enemy.windup = Math.max(0, enemy.windup - dt);
+      if (enemy.windup > 0) continue;
+      a.swing = .33;
+      enemy.cooldown = enemy === boss ? 1.05 : 1.35;
+      if (sameTier && d < reach + .35 && air < 7 && hero.hp > 0) {
+        const hit = Math.max(2, enemy.damage - armor());
+        hero.hp = Math.max(0, hero.hp - hit);
+        hero.flash = .18;
+        say('−' + hit, hero, '#ffa793', true);
+        sound('rasp');
+        if (d > .01) step(hero, (hero.x - a.x) * .15 / d, (hero.y - a.y) * .15 / d);
+      }
+      continue;
+    }
+    if (alert && d < reach) {
+      a.gait = 0;
+      a.direction = directionOf(hero.x - a.x, hero.y - a.y);
+      if (!enemy.cooldown) enemy.windup = enemy === boss ? .82 : .65;
+      continue;
+    }
+    const target = alert ? hero : enemy.home;
+    let dx = target.x - a.x, dy = target.y - a.y;
+    for (const other of enemies) {
+      if (other === enemy || other.body.hp <= 0) continue;
+      const separation = distance(other.body, a);
+      if (separation > 1.12 || separation < .001) continue;
+      const push = (1.12 - separation) * 3 / separation;
+      dx += (a.x - other.body.x) * push;
+      dy += (a.y - other.body.y) * push;
+    }
+    if (alert && d < 2.5) {
+      const side = i % 2 ? -.19 : .19;
+      dx += (hero.y - a.y) * side;
+      dy -= (hero.x - a.x) * side;
+    }
+    if (Math.hypot(dx, dy) < .04 || !move(a, dx, dy, dt, alert ? (a.role === 'stalker' ? 2.65 : 1.95) : 1.25)) a.gait = 0;
   }
+}
+
+function updateMagic(dt: number) {
+  projectiles = projectiles.filter(bolt => {
+    bolt.age += dt;
+    bolt.p.x += bolt.v.x * dt;
+    bolt.p.y += bolt.v.y * dt;
+    const struck = enemies.find(e => e.body.hp > 0 && distance(e.body, bolt.p) < .67 && Math.abs(e.body.z - bolt.z) < 11);
+    if (struck) damage(struck, 25);
+    if (struck || blocked(bolt.p)) {
+      sparks.push({ p: bolt.p, z: bolt.z + 16, age: 0, kind: 'fire' });
+      return false;
+    }
+    return bolt.age < .88;
+  });
+  if (time - lastThreat > 3.1) mana = Math.min(maxMana, mana + dt * (blessed ? 1.12 : .72));
 }
 
 function update(dt: number) {
-  if (hero.hp <= 0) {
-    Object.assign(hero, start, { hp: 60, z: 0, flash: 0, swing: 0 });
-    mana = 30;
-    jumps = jump = 0;
-    path = [];
-    pending = null;
+  if (!hero.hp) {
+    Object.assign(hero, actor('warden', start.x, start.y, maxHits, 1));
+    mana = maxMana;
+    leap = null;
+    air = 0;
     combat = false;
-    selected = undefined;
-    say('The tide carried you back.', hero);
+    stop();
+    announce('Mara pulled you from the tide.');
   }
-  const active = !(paperOpen || packOpen || dialogue);
-  let dx = 0, dy = 0;
-  if (active) {
-    const horizontal = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
-    const vertical = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
-    if (horizontal || vertical) {
-      dx = horizontal + vertical;
-      dy = vertical - horizontal;
-      path = [];
-      pending = null;
-      selected = undefined;
-    } else {
-      if (selected && selected.hp > 0 && combat && distance(hero, selected) > 1.4 && !path.length) path = route(hero, selected);
-      while (path.length && distance(hero, path[0]) < .035) path.shift();
-      if (path.length) {
-        dx = path[0].x - hero.x;
-        dy = path[0].y - hero.y;
+  if (!isModal()) {
+    if (leap) updateJump(dt);
+    else {
+      let m = inputMotion();
+      const keyMove = !!(m.x || m.y);
+      if (keyMove) stop();
+      else {
+        if (selected?.body.hp && !path.length && distance(hero, selected.body) > 1.48) path = route(hero, selected.body, 1.37);
+        while (path.length && distance(hero, path[0]) < .055) path.shift();
+        if (path.length) m = { x: path[0].x - hero.x, y: path[0].y - hero.y };
+      }
+      const sprint = keys.has('shift');
+      if (move(hero, m.x * (keyMove ? 100 : 1), m.y * (keyMove ? 100 : 1), dt, sprint ? 6.15 : 4.35)) {
+        stepClock -= dt;
+        if (stepClock <= 0) { sound('step'); stepClock = sprint ? .18 : .26; }
+      } else {
+        hero.gait = 0;
+        if (dt && path.length) path = [];
+      }
+      if (pending && distance(hero, pending.target) < 1.5 && Math.abs(hero.z - pending.target.z) <= 6) {
+        const { run } = pending;
+        pending = null;
+        path = [];
+        run();
+      } else if (pending && !path.length) pending = null;
+      if (selected?.body.hp && distance(hero, selected.body) < 1.52 && Math.abs(hero.z - selected.body.z) <= 5) {
+        path = [];
+        strike(selected);
+      }
+    }
+    if (!isModal()) {
+      updateEnemies(dt);
+      updateMagic(dt);
+      light = Math.max(0, light - dt);
+      swingCooldown = Math.max(0, swingCooldown - dt);
+      for (const a of [hero, ...enemies.map(e => e.body)]) {
+        a.swing = Math.max(0, a.swing - dt);
+        a.flash = Math.max(0, a.flash - dt);
       }
     }
   }
-  if (jumps > 0) {
-    jumps += dt;
-    jump = Math.max(0, 4 * 20 * (jumps / .72) * (1 - jumps / .72) + jumpOrigin - hero.z);
-    if (jumps >= .36 && jump <= .15) {
-      jumps = jump = 0;
-      sound('land');
-    }
-  }
-  const speed = keys.has('shift') ? 6.1 : 4.15;
-  if (move(hero, dx, dy, dt, speed, jump >= 8 ? 8 : 4)) {
-    stepClock -= dt;
-    if (!jumps && stepClock <= 0) {
-      sound('step');
-      stepClock = speed > 5 ? .18 : .26;
-    }
-  } else {
-    hero.gait = 0;
-    if (dt > 0 && path.length && active && (dx || dy)) path = [];
-  }
-  const nextHeight = ground(hero) ?? hero.z;
-  hero.z += clamp(nextHeight - hero.z, -dt * 52, dt * 52);
-  if (active && pending && distance(hero, pending.target) < 1.53) {
-    const { run } = pending;
-    pending = null;
-    path = [];
-    run();
-  }
-  if (pending && !path.length) pending = null;
-  if (active && selected && selected.hp > 0 && distance(hero, selected) < 1.42 && !jumps) {
-    path = [];
-    fight(selected);
-  }
-
-  const isInside = inside(hero);
-  if (isInside !== insideLast) sound('door');
-  insideLast = isInside;
-  fade += clamp((isInside ? .09 : 1) - fade, -dt * 3.6, dt * 3.6);
-  dark += clamp((night ? .68 : .11) - dark, -dt * 2, dt * 2);
-  torch = Math.max(0, torch - dt);
-  swingCooldown = Math.max(0, swingCooldown - dt);
-  for (const a of [hero, ...drowned.map(g => g.body)]) {
-    a.swing = Math.max(0, a.swing - dt);
-    a.flash = Math.max(0, a.flash - dt);
-  }
-  if (active) for (const [i, ghoul] of drowned.entries()) {
-    const a = ghoul.body;
-    if (a.hp <= 0) continue;
-    const inRange = distance(a, hero) < (combat ? 4.0 : 2.2) && distance(hero, ghoul.home) < 5;
-    const target = inRange ? hero : {
-      x: ghoul.home.x + .62 * Math.cos(time * .6 + i),
-      y: ghoul.home.y + .62 * Math.sin(time * .6 + i),
-    };
-    ghoul.cooldown = Math.max(0, ghoul.cooldown - dt);
-    if (inRange && distance(a, hero) < 1.02 && Math.abs(hero.z - a.z) < 5) {
-      a.gait = 0;
-      heading(a, hero.x - a.x, hero.y - a.y);
-      if (!ghoul.cooldown && hero.hp > 0 && jump < 7) {
-        a.swing = .33;
-        hero.hp = Math.max(0, hero.hp - 5);
-        hero.flash = .2;
-        ghoul.cooldown = 1.16;
-        say('−5', hero, '#e7928b');
-        sound('rasp');
-      }
-    } else if (distance(a, target) < .13 || !move(a, target.x - a.x, target.y - a.y, dt, inRange ? 2.2 : .75, 4)) {
-      a.gait = 0;
-    }
-    a.z = ground(a) ?? a.z;
-  }
-
-  messages = messages.filter(m => (m.age += dt) < 2.3);
-  crackleClock -= dt;
-  if (crackleClock <= 0) {
-    const near = Math.min(...props.filter(p => p.kind === 'fire' || p.kind === 'brazier').map(p => distance(hero, p)));
-    if (near < 5) sound('flame', (5 - near) / 5);
-    crackleClock = .19 + (Math.sin(time * 15.4) + 1) * .18;
+  const inRoom = inside(hero);
+  if (inRoom !== insideLast) sound('door');
+  insideLast = inRoom;
+  fade += clamp((inRoom ? .06 : 1) - fade, -dt * 3.4, dt * 3.4);
+  const darkness = night ? .86 : inRoom ? .42 : .065;
+  dark += clamp(darkness - dark, -dt * 2, dt * 2);
+  messages = messages.filter(m => (m.age += dt) < 2.4);
+  if (!isModal()) sparks = sparks.filter(spark => (spark.age += dt) < .66);
+  crackle -= dt;
+  if (crackle <= 0) {
+    const nearest = Math.min(...props.filter(p => p.kind === 'fire' || p.kind === 'brazier').map(p => distance(hero, p)));
+    if (nearest < 4) sound('flame', (4 - nearest) / 4);
+    crackle = .25 + (Math.sin(time * 15) + 1) * .13;
   }
 }
 
-function drawDialogue() {
-  replies = [];
+const storageKey = 'saltwake.chapter1.v1';
+const sites = props.filter(p => p.id);
+interface Snapshot {
+  version: 1;
+  hero: Anchor & { hp: number; direction: number };
+  bag: Pack[];
+  gear: Gear;
+  mana: number;
+  xp: number;
+  light: number;
+  blessed: boolean;
+  returned: boolean;
+  seaFound: boolean;
+  night: boolean;
+  opened: Site[];
+  enemies: (Point & { hp: number; claimed: boolean })[];
+}
+
+function snapshot(): Snapshot {
+  return {
+    version: 1, hero: { x: hero.x, y: hero.y, z: hero.z, hp: hero.hp, direction: hero.direction },
+    bag, gear, mana, xp, light, blessed, returned, seaFound, night,
+    opened: sites.filter(p => p.open).map(p => p.id!),
+    enemies: enemies.map(({ body, claimed }) => ({ x: body.x, y: body.y, hp: body.hp, claimed })),
+  };
+}
+
+function validateSave(value: unknown): value is Snapshot {
+  const object = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
+  const number = (n: unknown, low: number, high: number): n is number =>
+    typeof n === 'number' && Number.isFinite(n) && n >= low && n <= high;
+  const point = (p: unknown): p is Record<string, unknown> =>
+    object(p) && number(p.x, 0, 48) && number(p.y, 0, 36) && terrain(p.x, p.y) !== null;
+  if (!object(value) || value.version !== 1) return false;
+  const { hero, bag, gear, opened, enemies: foes } = value;
+  if (!point(hero) || !number(hero.hp, 1, maxHits) || !number(hero.direction, 0, 7) || !number(hero.z, 0, 24) ||
+      !number(value.mana, 0, maxMana) || !number(value.xp, 0, 500) || !number(value.light, 0, 45)) return false;
+  if (![value.blessed, value.returned, value.seaFound, value.night].every(v => typeof v === 'boolean')) return false;
+  if (!Array.isArray(bag) || !bag.every(i => object(i) && isItem(i.item) && number(i.count, 1, 10000) &&
+    Number.isInteger(i.count) && number(i.x, 10, pocket.w - 10) && number(i.y, 10, pocket.h - 10)) ||
+    new Set(bag.map(i => i.item)).size !== bag.length) return false;
+  if (!object(gear) || !gearSlots.every(slot => {
+    const item = gear[slot];
+    return item === null || isItem(item) && items[item].slot === slot &&
+      (startingGear[slot] === item || bag.some(entry => entry.item === item));
+  })) return false;
+  return Array.isArray(opened) && opened.every(id => sites.some(p => p.id === id)) &&
+    Array.isArray(foes) && foes.length === enemies.length && foes.every((f, i) =>
+      point(f) && number(f.hp, 0, enemies[i].max) && typeof f.claimed === 'boolean');
+}
+
+function save() {
+  if (leap || !hero.hp) { announce('Set foot on solid ground to save.'); return; }
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(snapshot()));
+    announce('Chronicle saved.');
+    sound('item');
+  } catch { announce('This browser could not save the Chronicle.'); }
+}
+
+function restore(state: Snapshot) {
+  for (const p of sites) p.open = state.opened.includes(p.id!);
+  const position = ground(state.hero) === null ? start : state.hero;
+  Object.assign(hero, actor('warden', position.x, position.y, state.hero.hp, state.hero.direction));
+  for (const [i, old] of state.enemies.entries()) {
+    const enemy = enemies[i], p = ground(old) === null ? enemy.home : old;
+    Object.assign(enemy.body, actor(enemy.body.role, p.x, p.y, old.hp, 2));
+    Object.assign(enemy, { claimed: old.claimed, cooldown: .6, windup: 0, noticed: false });
+  }
+  ({ gear, bag, mana, xp, light, blessed, returned, seaFound, night } = state);
+  Object.assign(camera, cameraAt(hero));
+  leap = null;
+  air = swingCooldown = 0;
+  lastThreat = time - 4;
+  insideLast = inside(hero);
+  fade = insideLast ? .06 : 1;
+  resetArmed = false;
+  combat = false;
+  dialogue = null;
+  projectiles = [];
+  sparks = [];
+  messages = [];
+  stop();
+}
+
+function load() {
+  try {
+    const stored = localStorage.getItem(storageKey);
+    if (!stored) { announce('There is no saved Chronicle.'); return; }
+    const state: unknown = JSON.parse(stored);
+    if (!validateSave(state)) { announce('This Chronicle could not be read.'); return; }
+    restore(state);
+    announce('Chronicle restored.');
+    sound('item');
+  } catch { announce('This browser could not load the Chronicle.'); }
+}
+
+function reset() {
+  if (!resetArmed) {
+    resetArmed = true;
+    announce('Press Reset again to erase the saved chapter.');
+    return;
+  }
+  try { localStorage.removeItem(storageKey); }
+  catch { announce('This browser could not erase the Chronicle.'); return; }
+  restore({
+    version: 1, hero: { ...start, z: 0, hp: maxHits, direction: 1 }, bag: startingPack(), gear: { ...startingGear },
+    mana: maxMana, xp: 0, light: 0, blessed: false, returned: false, seaFound: false, night: false,
+    opened: [], enemies: enemies.map(e => ({ ...e.home, hp: e.max, claimed: false })),
+  });
+  closeAll();
+  announce('A new tide rises.');
+}
+
+function action(b: Box, text: string, run: () => void, enabled = true) {
+  button(b, text, mouse, enabled);
+  if (enabled) controls.push({ ...b, run });
+}
+
+function paintDialogue() {
   if (!dialogue) return;
-  const who = dialogue.actor, position = screen(who, view);
-  const xx = clamp(position.x, 115, width - 115);
-  const y = Math.max(9, position.y - 91);
-  const rose = who === ferrier ? '#f1bb9b' : '#df9fba';
-  label(dialogue.line, xx, y, rose, 12, 'center');
-  const choices = [
-    { text: 'Who keeps this shore?', response: who === ferrier ? 'Mara. I ferry whatever the sea gives back.' : 'Ivo. I tend the chapel and mind the dead.' },
-    { text: 'Where should I go?', response: who === ferrier ? 'Climb the steps and find Ivo by the candles.' : 'Take the chapel key. The tidebell lies east.' },
-    { text: 'Farewell.', response: '' },
-  ];
-  for (const [i, choice] of choices.entries()) {
-    const by = y + 16 + i * 11, b = { x: xx - 67, y: by - 1, w: 134, h: 11 };
-    const hovered = within(mouse, b);
-    if (hovered) rect(b.x, b.y, b.w, b.h, 'rgba(27,24,31,.75)');
-    label(choice.text, xx, by, hovered ? '#fff0be' : '#e9d5ad', 9, 'center');
-    replies.push({ ...b, run: () => { dialogue = choice.response ? { actor: who, line: choice.response } : null; } });
-  }
+  const { actor: npc, line } = dialogue, p = screen(npc, view);
+  const x = clamp(p.x, 136, width - 136), y = clamp(p.y - 99, 12, height - 94);
+  const name = names[npc.role as keyof typeof names];
+  label(name, x, y, '#f6c586', 12, 'center');
+  const lines = wrap(line, 252);
+  lines.forEach((row, i) => label(row, x, y + 13 + i * 10, '#f7e3b5', 11, 'center'));
+  const yy = y + 16 + lines.length * 10;
+  const goodbye = () => { dialogue = null; };
+  if (npc === kael) action({ x: x - 56, y: yy, w: 112, h: 13 }, 'Show me thy wares.', () => {
+    dialogue = null;
+    overlay = 'shop';
+  });
+  else if (npc === ivo && count('Tidebell')) action({ x: x - 53, y: yy, w: 106, h: 13 }, 'Return the Tidebell', finishChapter);
+  else if (npc === mara && !seaFound) action({ x: x - 65, y: yy, w: 130, h: 13 }, 'What lies beyond the quay?', () => {
+    dialogue = { actor: mara, line: 'Three stone piers mark the old crossing. Face down and left, then leap from the edge. The far chest is thine.' };
+  });
+  action({ x: x - 27, y: yy + (npc === kael || npc === ivo && count('Tidebell') || npc === mara && !seaFound ? 17 : 0), w: 54, h: 13 },
+    'Farewell', goodbye);
 }
+
+function paintBook(open: Overlay) {
+  const { x, y, w } = book;
+  const title = open === 'chronicle' ? 'CHRONICLE  /  THE BELL BELOW' : open === 'spells' ? 'PAGAN SPELLBOOK' : 'KAEL’S WARES';
+  stoneFrame(book, title.replace('’', "'"), mouse);
+  controls.push({ ...closeBox(book), run: closeAll });
+  if (open === 'shop') {
+    label(count('Crowns') + ' crowns in purse', x + 18, y + 32, '#dfb578');
+    for (const [i, ware] of wares.entries()) {
+      const yy = y + 50 + 17 * i, price = items[ware].price!;
+      icon(ware, x + 25, yy + 5);
+      label(ware, x + 40, yy + 2, '#e8d7b7');
+      const owned = !!items[ware].slot && !!count(ware);
+      action({ x: x + w - 69, y: yy - 1, w: 52, h: 13 }, owned ? 'Owned' : price + ' crowns', () => {
+        if (count('Crowns') < price || items[ware].slot && count(ware)) return;
+        spend('Crowns', price);
+        add(ware);
+        sound('item');
+        announce(ware + ' purchased.');
+      }, !owned && count('Crowns') >= price);
+    }
+    return;
+  }
+  if (open === 'spells') {
+    label(Math.floor(mana) + ' / ' + maxMana + ' MANA', x + 19, y + 34, '#a5cde4');
+    for (const [i, spell] of spells.entries()) {
+      const yy = y + 53 + 39 * i;
+      label((i + 1) + '  ' + spell.name, x + 19, yy, '#e8cc9c');
+      wrap(spell.detail, 147).forEach((row, n) => label(row, x + 19, yy + 12 + n * 9, '#cbd0c7'));
+      action({ x: x + w - 78, y: yy + 2, w: 60, h: 16 }, spell.cost + ' MANA', () => {
+        cast(i);
+        closeAll();
+      }, mana >= spell.cost);
+    }
+    return;
+  }
+  const tasks: [boolean, string][] = [
+    [!!count('Brass Key'), 'Find Mara’s Brass Key in the quay chest.'],
+    [!!gate.open, 'Open the Sanctuary above the causeway.'],
+    [!!count('Sanctuary Key'), 'Recover the silver Sanctuary Key.'],
+    [boss.body.hp === 0, 'Defeat the Tide Revenant on the Barrow dais.'],
+    [returned || !!count('Tidebell'), 'Open the reliquary and take the Tidebell.'],
+    [returned, 'Return the Tidebell to Ivo.'],
+  ];
+  label(returned ? "CHAPTER I COMPLETE  /  IVO'S BLESSING" : 'CHAPTER I  /  THE COVENANT', x + 18, y + 33, '#e4c68b');
+  const next = tasks.findIndex(([done]) => !done);
+  tasks.forEach(([done, task], i) => label((done ? '+' : i === next ? '>' : '-') + '  ' + task.replace('’', "'"),
+    x + 18, y + 47 + i * 10, done ? '#a3c792' : i === next ? '#f3e1be' : '#9fa3a2'));
+  label((seaFound ? '+' : '-') + '  Sea stacks / Gilded chest', x + 18, y + 109, seaFound ? '#a3c792' : '#bdad8a');
+  label('WASD / Arrows / Click to move   Shift to run', x + 18, y + 126, '#a7b7b9');
+  label('Space jump   F strike   1-3 cast   M spells', x + 18, y + 137, '#a7b7b9');
+  label('B gear   I pack   L night   U sound', x + 18, y + 148, '#a7b7b9');
+  action({ x: x + 18, y: y + 160, w: 63, h: 16 }, 'Save F5', save);
+  action({ x: x + 88, y: y + 160, w: 63, h: 16 }, 'Load F9', load);
+  action({ x: x + 158, y: y + 160, w: 87, h: 16 }, resetArmed ? 'Confirm reset' : 'Reset', reset);
+}
+
+const inspection: Record<Prop['kind'], string> = {
+  boat: 'Mara’s ferry. Salt has bleached the oarlocks.',
+  fire: 'Dry driftwood crackles over hot coals.',
+  ritual: 'Seven candles ring a rune cut deep in the stone.',
+  altar: 'Wax pools beneath a salt-stained altar cloth.',
+  grave: 'The salt has eaten the name from this grave.',
+  column: 'The pillar is carved with faces turned to the sea.',
+  barrel: 'A pitch-lined barrel. It smells of herring.',
+  box: 'A shipping crate, stamped with a fading crown.',
+  chest: 'The sea has scoured its iron bands.',
+  gate: 'A brass lock binds the Sanctuary door.',
+  stall: 'Kael’s counter is stocked with steel and phials.',
+  bollard: 'A mooring post polished smooth by hemp.',
+  books: 'A hymn to the tides. The ink has begun to run.',
+  oak: 'A wind-bent oak grips the rock.',
+  dead: 'Only salt and lichen cling to the dead branches.',
+  boulder: 'A wedge of stone furred with salt.',
+  fungi: 'Amber caps crowd the wet stone.',
+  brazier: 'The brazier burns with a resinous flame.',
+  wallX: 'Pale mortar binds the Sanctuary stones.',
+  wallY: 'Pale mortar binds the Sanctuary stones.',
+  roof: 'Heavy slates cover the Sanctuary.',
+  web: 'Webs fill the cracks in the old stones.',
+};
+const bounds: Partial<Record<Prop['kind'], [number, number]>> = {
+  boat: [23, 16], chest: [10, 19], gate: [15, 51], stall: [23, 43], fire: [11, 18], column: [9, 45],
+  ritual: [17, 12], altar: [12, 23], grave: [7, 17], brazier: [9, 32], oak: [23, 52], dead: [14, 49],
+  box: [8, 14], barrel: [7, 13], wallX: [6, 32], wallY: [6, 32],
+};
+const depth = (p: Anchor) => p.x + p.y + p.z * .012;
 
 function draw() {
-  const offset = project(hero.x, hero.y, hero.z);
-  camera.x += (clamp(width * .52 - offset.x, 158, 281) - camera.x) * .09;
-  camera.y += (clamp(height * .55 - offset.y, -18, 49) - camera.y) * .09;
-  view.x = Math.round(camera.x);
-  view.y = Math.round(camera.y);
+  const aim = cameraAt(hero);
+  camera.x += (aim.x - camera.x) * .14;
+  camera.y += (aim.y - camera.y) * .14;
+  Object.assign(view, { x: Math.round(camera.x), y: Math.round(camera.y) });
   drawGround(view, time);
-  const layers: { depth: number; paint: () => void }[] = [];
-  const lights = [];
+  const layers: { depth: number; paint: () => void }[] = [], lights: Light[] = [];
   for (const o of props) {
-    layers.push({
-      depth: o.x + o.y + o.z * .012,
-      paint: () => {
-        g.globalAlpha = o.cutaway ? fade : 1;
-        drawProp(o, view, time);
-        g.globalAlpha = 1;
-      },
-    });
-    const spec = o.kind === 'fire' ? [52, .99, 5] : o.kind === 'brazier' ? [48, .91, 17] :
-      o.kind === 'ritual' ? [38, .85, 5] : o.kind === 'altar' && insideLast ? [43, .89, 19] : null;
-    if (spec) {
-      const p = project(o.x, o.y, o.z);
-      lights.push({ x: p.x + view.x, y: p.y + view.y - spec[2], radius: spec[0] + Math.sin(time * 7 + o.x) * 3, strength: spec[1] });
-    }
+    const p = project(o.x, o.y, o.z), x = p.x + view.x, y = p.y + view.y;
+    if (x < -110 || x > width + 110 || y < -22 || y > height + 105) continue;
+    layers.push({ depth: depth(o), paint: () => {
+      g.globalAlpha = o.cutaway ? fade : 1;
+      drawProp(o, view, time);
+      g.globalAlpha = 1;
+    } });
+    const r = o.kind === 'fire' ? 88 : o.kind === 'brazier' ? 66 :
+      o.kind === 'ritual' ? 40 : o.kind === 'altar' && insideLast ? 60 : 0;
+    if (r) lights.push({ x, y: y - (o.kind === 'brazier' || o.kind === 'altar' ? 17 : 6),
+      radius: r + Math.sin(time * 8 + o.x) * 2.6, strength: o.kind === 'ritual' ? .82 : 1.44 });
   }
-  for (const a of [hero, ...locals, ...drowned.map(x => x.body)]) {
+  for (const a of [hero, ...locals, ...enemies.map(e => e.body)]) {
     const p = screen(a, view);
-    layers.push({ depth: a.x + a.y + a.z * .012, paint: () => {
-      if (a === selected && a.hp) oval(p.x, p.y, 12, 4, '#80564c');
-      person(p.x, p.y, a, a === hero && combat, a === hero ? jump : 0);
+    if (p.x < -40 || p.x > width + 40 || p.y < -10 || p.y > height + 50) continue;
+    const e = enemies.find(e => e.body === a);
+    layers.push({ depth: depth(a), paint: () => {
+      if (a === selected?.body && a.hp) oval(p.x, p.y, 12, 4, '#815b4c');
+      person(p.x, p.y, a, a === hero && combat, a === hero ? air : 0, a === hero ? gear : undefined);
+      if (e && !e.claimed && !a.hp) {
+        oval(p.x + 12, p.y + 1, 4, 3, '#886044');
+        rect(p.x + 13, p.y - 2, 2, 2, '#e7c28d');
+      }
     } });
   }
   layers.sort((a, b) => a.depth - b.depth);
-  for (const { paint } of layers) paint();
+  for (const layer of layers) layer.paint();
+
   const me = screen(hero, view);
-  if (torch) lights.push({ x: me.x, y: me.y - 23 - jump, radius: 42, strength: .85 });
-  lighting(dark, lights);
+  if (gear.light || light || blessed) lights.push({
+    x: me.x, y: me.y - 21 - air, radius: light ? 94 : gear.light ? items[gear.light].power ?? 55 : 29,
+    strength: light ? 1.52 : gear.light ? 1.16 : .57,
+  });
+  for (const bolt of projectiles) {
+    const p = project(bolt.p.x, bolt.p.y, bolt.z + 21);
+    lights.push({ x: view.x + p.x, y: view.y + p.y, radius: 39, strength: 1.46 });
+  }
+  lighting(dark, lights, view);
+  if (hero.swing && gear.weapon) slash(me.x, me.y - air, hero.direction, 1 - hero.swing / .33);
+  for (const bolt of projectiles) {
+    const p = project(bolt.p.x, bolt.p.y, bolt.z + 21), x = view.x + p.x, y = view.y + p.y;
+    for (let i = 5; i >= 1; i--) {
+      const tail = project(bolt.p.x - bolt.v.x * i * .011, bolt.p.y - bolt.v.y * i * .011, bolt.z + 21);
+      oval(view.x + tail.x, view.y + tail.y, 2 + (5 - i) / 2, 1 + (5 - i) / 2,
+        ['#833e38', '#b15c39', '#ce683d', '#fa9e46', '#ffd37e'][5 - i]);
+    }
+    oval(x, y, 4, 3, '#ffbd56');
+    rect(x - 1, y - 1, 3, 2, '#fff3ae');
+  }
+  for (const s of sparks) {
+    const p = project(s.p.x, s.p.y, s.z), movement = s.age * 41;
+    for (let i = 0; i < 13; i++) {
+      const x = view.x + p.x + Math.cos(i * 2.39) * movement;
+      const y = view.y + p.y + Math.sin(i * 2.39) * movement * .45 - (s.kind === 'mend' ? 12 + movement : movement * .21);
+      rect(x, y, 1 + Number(i % 3 === 0), 1 + Number(i % 4 === 0),
+        s.kind === 'land' ? '#af9b81' : i % 3 ? '#ffc874' : '#fff1ac');
+    }
+  }
+  const floatingLabels: Box[] = [];
+  for (const e of enemies) {
+    const a = e.body;
+    if (!a.hp || a.hp === e.max && !e.windup) continue;
+    const p = screen(a, view), y = p.y - (a === boss.body ? 57 : 51), w = a === boss.body ? 31 : 23;
+    if (a.hp < e.max) {
+      rect(p.x - w / 2, y, w, 5, '#211c2b');
+      rect(p.x - w / 2 + 1, y + 1, Math.ceil((w - 2) * a.hp / e.max), 3, '#b45e54');
+      rect(p.x - w / 2 + 1, y + 1, Math.ceil((w - 2) * a.hp / e.max), 1, '#ed9580');
+    }
+    if (a.hp < e.max) floatingLabels.push({ x: p.x - w / 2, y, w, h: 5 });
+    if (e.windup) {
+      label('!', p.x, y - 15, '#ffe197', 14, 'center');
+      floatingLabels.push({ x: p.x - 4, y: y - 16, w: 8, h: 16 });
+    }
+  }
+
   for (const m of messages) {
-    if (m.actor === dialogue?.actor) continue;
-    const p = project(m.actor.x, m.actor.y, m.actor.z);
-    g.globalAlpha = Math.min(1, (2.3 - m.age) * 2.1);
-    label(m.text, clamp(view.x + p.x, 75, width - 75),
-      Math.max(5, view.y + p.y - ('kind' in m.actor ? 22 : 49) - m.age * 11), m.color, 10, 'center');
+    if (isModal()) break;
+    const p = project(m.anchor.x, m.anchor.y, m.anchor.z);
+    g.globalAlpha = Math.min(1, (2.4 - m.age) * 2.8);
+    const w = textWidth(m.text) + 4, xx = clamp(view.x + p.x + m.shift, 8 + w / 2, width - 8 - w / 2);
+    const box = { x: xx - w / 2, y: view.y + p.y - m.lift - m.age * 13, w, h: 9 };
+    while (floatingLabels.some(b => box.x < b.x + b.w && box.x + w > b.x && box.y < b.y + b.h && box.y + box.h > b.y)) box.y -= 9;
+    if (box.y < 9 || box.y > height - 9) continue;
+    floatingLabels.push(box);
+    label(m.text, xx, box.y, m.color, 10, 'center');
   }
   g.globalAlpha = 1;
-  drawDialogue();
-  if (paperOpen) equipment(hero, mana, xp, inventoryItems.reduce((sum, i) => sum + (i.item === 'Crowns' ? 0 : i.count), 0), mouse);
-  if (packOpen) inventory(inventoryItems, mouse, drag?.moved ? drag.from : -1, picked);
-  vitals(hero.hp, mana);
-  if (mouse.shown) cursor(mouse, me, combat && !paperOpen && !packOpen);
-  if (time < 5 && !paperOpen && !packOpen && !dialogue && !combat && !hero.gait) {
-    g.globalAlpha = Math.min(1, (5 - time) * 1.7);
-    label('SALTWAKE', 19, 20, '#dbc397', 17);
-    label('The Bell Below', 20, 38, '#adbac0', 11);
-    label('WASD / Click  ·  Space to jump  ·  B for gear', 19, 275, '#bcb7a7', 10);
-    g.globalAlpha = 1;
+
+  controls = [];
+  paintDialogue();
+  if (overlay) paintBook(overlay);
+  if (paperOpen) {
+    const weight = bag.reduce((sum, i) => sum + i.count * (items[i.item].weight ?? 0), 0) +
+      Object.values(gear).reduce((sum, item) => sum + (item && !count(item) ? items[item].weight ?? 0 : 0), 0);
+    equipment(gear, hero.hp, mana, xp, armor(), weight, mouse);
+    slotHint(gear, mouse);
+    gearSlots.forEach((slot, i) => {
+      const item = gear[slot];
+      if (item) controls.push({ ...slotBox(i), run: () => {
+        if (!count(item)) add(item);
+        gear[slot] = null;
+        sound('item');
+      } });
+    });
+    controls.push({ ...bagLatch, run: () => { packOpen = !packOpen; } }, { ...closeBox(paper), run: () => { paperOpen = false; } });
   }
+  if (packOpen) {
+    inventory(bag, gear, mouse, drag?.moved ? drag.entry : undefined);
+    controls.push({ ...closeBox(pack), run: () => { packOpen = false; } });
+  }
+  const district = insideLast ? 'Gothic Sanctuary' : hero.x >= 37 ? 'The Black Ridge' : hero.x >= 24 ? 'Sunken Barrow' :
+    hero.x >= 13 ? 'Upper Courtyard' : hero.y >= 19 && hero.x < 9.2 ? 'Sea Stacks' : 'Saltwake Landing';
+  label(district, 11, 11, '#ebcea0');
+  label(returned ? 'Chapter I complete' : combat ? 'F strike   1 flame   2 mend   3 light' : 'J chronicle   B gear   I pack   Space jump',
+    11, height - 16, '#cdbfa6');
+  vitals(hero.hp, mana);
+  if (time < bannerUntil) label(banner, width / 2, 13, '#ffe0a1', 12, 'center');
+  if (mouse.shown) cursor(mouse, me, !isModal() && combat);
 }
 
 function frame(now: number) {
@@ -369,142 +841,163 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
-function pointer(event: MouseEvent) {
-  const r = canvas.getBoundingClientRect();
-  mouse.x = Math.floor((event.clientX - r.left) * width / r.width);
-  mouse.y = Math.floor((event.clientY - r.top) * height / r.height);
+function pointer(e: MouseEvent) {
+  const b = canvas.getBoundingClientRect();
+  mouse.x = Math.floor((e.clientX - b.left) * width / b.width);
+  mouse.y = Math.floor((e.clientY - b.top) * height / b.height);
   mouse.shown = true;
 }
 
-function hitsActor(a: Actor) {
-  if (a.hp <= 0) return false;
+function hits(a: Actor, fallen = false) {
   const p = screen(a, view);
-  return Math.abs(p.x - mouse.x) < 12 && mouse.y > p.y - 46 && mouse.y < p.y + 4;
+  return Math.abs(mouse.x - p.x) < (fallen ? 16 : 11) && mouse.y > p.y - (fallen ? 7 : 49) && mouse.y < p.y + 6;
 }
 
+function pointedEnemy() {
+  return enemies.filter(e => e.body.hp > 0 && hits(e.body)).sort((a, b) => depth(b.body) - depth(a.body))[0];
+}
+
+function interact(at: Anchor, run: () => void) {
+  stop();
+  if (leap) return;
+  if (distance(hero, at) < 1.52 && Math.abs(hero.z - at.z) <= 6) run();
+  else walkTo(at, run);
+}
+
+function closeAll() {
+  paperOpen = packOpen = resetArmed = false;
+  overlay = dialogue = drag = null;
+}
+
+const itemAtMouse = () => bag.slice().reverse().find(entry => within(mouse, itemBox(entry)));
 canvas.addEventListener('pointermove', e => {
   pointer(e);
-  if (drag && Math.hypot(mouse.x - drag.x, mouse.y - drag.y) > 4) drag.moved = true;
+  if (drag && distance(mouse, drag.start) > 3) drag.moved = true;
 });
 canvas.addEventListener('pointerleave', () => { mouse.shown = false; });
 canvas.addEventListener('pointerdown', e => {
   pointer(e);
   unlock();
   swallowClick = false;
-  if (e.button !== 0 || !packOpen) return;
-  const i = slots.findIndex(slot => within(mouse, slot));
-  if (i >= 0 && inventoryItems[i]) {
-    drag = { id: e.pointerId, from: i, x: mouse.x, y: mouse.y, moved: false };
-    canvas.setPointerCapture(e.pointerId);
-  }
+  if (e.button !== 0 || !packOpen || !within(mouse, pocket)) return;
+  const entry = itemAtMouse();
+  if (!entry) return;
+  drag = { id: e.pointerId, entry, start: { ...mouse }, moved: false };
+  canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointercancel', () => { drag = null; });
 canvas.addEventListener('pointerup', e => {
   if (!drag || drag.id !== e.pointerId) return;
   pointer(e);
-  if (drag.moved) {
-    swallowClick = true;
-    const to = slots.findIndex(slot => within(mouse, slot));
-    if (to >= 0 && to !== drag.from) {
-      [inventoryItems[to], inventoryItems[drag.from]] = [inventoryItems[drag.from], inventoryItems[to]];
-      if (!inventoryItems[drag.from]) delete inventoryItems[drag.from];
-      picked = to;
-      sound('item');
-    }
-  }
+  const { entry, moved } = drag;
   drag = null;
+  if (!moved) return;
+  swallowClick = true;
+  if (within(mouse, pocket)) {
+    entry.x = clamp(mouse.x - pocket.x, 10, pocket.w - 10);
+    entry.y = clamp(mouse.y - pocket.y, 10, pocket.h - 10);
+    bag.splice(bag.indexOf(entry), 1);
+    bag.push(entry);
+    sound('item');
+  } else if (paperOpen && within(mouse, paper) && items[entry.item].slot) use(entry, false);
 });
 canvas.addEventListener('click', e => {
   pointer(e);
   if (swallowClick) return;
-  if (paperOpen && within(mouse, bagLatch)) {
-    packOpen = !packOpen;
-    return;
-  }
+  const hit = controls.find(b => within(mouse, b));
+  if (hit) { hit.run(); return; }
   if (packOpen && within(mouse, pack)) {
-    const index = slots.findIndex(slot => within(mouse, slot));
-    if (index >= 0) useItem(index);
+    const entry = itemAtMouse();
+    if (entry) use(entry);
     return;
   }
-  if (paperOpen && within(mouse, paper)) return;
-  const reply = replies.find(b => within(mouse, b));
-  if (reply) {
-    reply.run();
-    return;
-  }
-  if (paperOpen || packOpen || hitsActor(hero)) return;
-  if (dialogue) {
-    dialogue = null;
-    return;
-  }
-  const hits = [...locals, ...drowned.map(g => g.body)].filter(hitsActor).sort((a, b) => b.x + b.y - a.x - a.y);
-  if (hits[0]) {
-    if (hits[0].role === 'drowned') requestAttack(hits[0]);
-    else {
-      selected = undefined;
-      const npc = hits[0];
-      if (distance(hero, npc) < 2 || Math.abs(hero.z - npc.z) < 5 && distance(hero, npc) < 3) {
-        path = [];
-        pending = null;
-        speak(npc);
-      } else walkTo(npc, () => speak(npc));
-    }
-    return;
-  }
+  if (paperOpen && within(mouse, paper) || overlay && within(mouse, book)) return;
+  if (isModal()) { closeAll(); return; }
 
-  selected = undefined;
-  const chest = props.find(p => {
-    if (p.kind !== 'chest' || p.id === 'sanctuary' && !insideLast) return false;
-    const q = project(p.x, p.y, p.z);
-    return within(mouse, { x: q.x + view.x - 9, y: q.y + view.y - 18, w: 19, h: 24 });
-  });
-  if (chest) {
-    if (distance(hero, chest) < 1.53) openChest(chest);
-    else walkTo(chest, () => openChest(chest));
-  } else {
-    walkTo(unproject(mouse.x, mouse.y, view));
-    if (combat && !path.length) fight();
+  const npc = locals.filter(a => hits(a)).sort((a, b) => depth(b) - depth(a))[0];
+  const enemy = pointedEnemy();
+  if (enemy && (!npc || depth(enemy.body) > depth(npc))) {
+    if (leap) return;
+    stop();
+    combat = true;
+    selected = enemy;
+    if (distance(hero, enemy.body) < 1.52) strike(enemy);
+    return;
   }
+  if (npc) { interact(npc, () => speak(npc)); return; }
+  const fallen = enemies.find(e => !e.body.hp && !e.claimed && hits(e.body, true));
+  if (fallen) {
+    interact(fallen.body, () => {
+      fallen.claimed = true;
+      add('Crowns', fallen.crowns);
+      if (fallen.body.role === 'stalker') add('Mana Phial');
+      if (fallen === boss) add('Healing Tonic', 2);
+      say('+' + fallen.crowns + ' crowns', fallen.body);
+      sound('item');
+    });
+    return;
+  }
+  const mark = props.filter(p => {
+    if (p.kind === 'roof' || p.cutaway && insideLast || !insideLast && ['altar', 'books'].includes(p.kind) ||
+        p.id === 'sanctuary' && !insideLast) return false;
+    const at = project(p.x, p.y, p.z), [w, h] = bounds[p.kind] ?? [6, 12];
+    return within(mouse, { x: at.x + view.x - w, y: at.y + view.y - h, w: 2 * w, h: h + 7 });
+  }).sort((a, b) => {
+    const priority = (p: Prop) => p.kind === 'gate' || p.kind === 'chest' ? 1 : 0;
+    return priority(b) - priority(a) || depth(b) - depth(a);
+  })[0];
+  if (mark) {
+    if (mark.kind === 'gate' && mark.open) {
+      say(inspection.gate.replace('binds', 'once bound'), mark);
+      const doorway = { x: gate.x, y: 8.25, z: gate.z };
+      stop();
+      if (!leap) walkTo(doorway);
+    } else if (mark.kind === 'chest' || mark.kind === 'gate') interact(mark, () => open(mark));
+    else say(inspection[mark.kind].replaceAll('’', "'"), mark);
+    return;
+  }
+  if (hits(hero) || leap) return;
+  const target = unproject(mouse.x, mouse.y, view);
+  stop();
+  walkTo({ ...target, z: terrain(target.x, target.y) ?? hero.z });
 });
-
 canvas.addEventListener('dblclick', e => {
   pointer(e);
-  if (hitsActor(hero) && !(packOpen && within(mouse, pack))) paperOpen = !paperOpen;
+  if (!isModal() && hits(hero)) { stop(); paperOpen = true; }
 });
 
 window.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
-  if (key === ' ' || key.startsWith('arrow')) e.preventDefault();
+  if (key === ' ' || key.startsWith('arrow') || key === 'f5' || key === 'f9') e.preventDefault();
   keys.add(key);
   if (e.repeat) return;
   unlock();
-  if (key === 'b') paperOpen = !paperOpen;
-  if (key === 'i') packOpen = !packOpen;
+  if (key === 'f5') save();
+  if (key === 'f9') load();
   if (key === 'l') night = !night;
-  if (key === 'u') {
-    toggleSound();
-    say(muted ? 'Sound off' : 'Sound on');
+  if (key === 'u') { toggleSound(); announce(muted ? 'Sound off' : 'Sound on'); }
+  if (key === 'escape') { closeAll(); stop(); }
+  if (key === 'b' || key === 'i') {
+    if (leap) return;
+    overlay = dialogue = null;
+    if (key === 'b') paperOpen = !paperOpen;
+    else packOpen = !packOpen;
+    stop();
   }
-  if (key === 'escape') {
-    paperOpen = packOpen = false;
-    dialogue = null;
-    selected = undefined;
-    pending = null;
-    path = [];
+  if (key === 'j' || key === 'm') {
+    if (leap) return;
+    const next = key === 'j' ? 'chronicle' : 'spells', open = overlay !== next;
+    closeAll();
+    if (open) overlay = next;
+    stop();
   }
-  if (paperOpen || packOpen || dialogue) return;
-  if (key === 'c') {
-    combat = !combat;
-    if (!combat) selected = undefined;
-  }
-  if (key === 'f' || key === 'enter') fight(selected);
-  if (key === ' ' && jumps === 0) {
-    jumps = .001;
-    jumpOrigin = hero.z;
-    sound('jump');
-  }
+  if (isModal()) return;
+  if (key === 'c') { combat = !combat; if (!combat) stop(); }
+  if (key === 'f' || key === 'enter') strike(selected);
+  if (key === ' ') beginJump();
+  if (key === '1' || key === '2' || key === '3') cast(Number(key) - 1);
 });
-window.addEventListener('keyup', e => { keys.delete(e.key.toLowerCase()); });
-window.addEventListener('blur', () => { keys.clear(); });
+window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => keys.clear());
 
 requestAnimationFrame(frame);
