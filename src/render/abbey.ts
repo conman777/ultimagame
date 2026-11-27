@@ -1,86 +1,9 @@
-// Ground coordinates are orthogonal. Every pixel of elevation projects northwest.
-const surface = (width, height) => Object.assign(document.createElement('canvas'), {width, height});
-const screen = document.querySelector('canvas');
-const buffer = surface(400, 250);
-let g = buffer.getContext('2d');
-g.imageSmoothingEnabled = false;
-const ink = '#000000';
-const W = 900, H = 640;
-const houses = [
-  {x:357, y:245, w:131, h:91, name:'Rose Chapel', chapel:true},
-  {x:551, y:288, w:124, h:91, name:'Pilgrim Inn', chapel:false}
-];
-for (const b of houses) {
-  b.door = {k:'door', x:b.x + Math.floor(b.w / 2), y:b.y + b.h, b, open:false};
-}
+import { H, W, houses, road } from '../data/zones';
+import { art, box, g, ink, line, oval, poly, project } from '../engine/canvas';
+import { hash, rng } from '../random';
+import type { House, HouseDef, Point } from '../types';
 
-function hash(x, y, salt = 0) {
-  let h = Math.imul(x + salt * 131, 374761393) + Math.imul(y, 668265263);
-  h = Math.imul(h ^ h >>> 13, 1274126177);
-  return (h ^ h >>> 16) >>> 0;
-}
-function rng(seed) {
-  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-}
-function box(x, y, w, h, color) {
-  g.fillStyle = color;
-  g.fillRect(Math.floor(x), Math.floor(y), w, h);
-}
-function line(x, y, a, b, color) {
-  x = Math.round(x); y = Math.round(y); a = Math.round(a); b = Math.round(b);
-  const dx = Math.abs(a - x), dy = -Math.abs(b - y), sx = x < a ? 1 : -1, sy = y < b ? 1 : -1;
-  let err = dx + dy;
-  while (true) {
-    box(x, y, 1, 1, color);
-    if (x === a && y === b) break;
-    const twice = 2 * err;
-    if (twice >= dy) { err += dy; x += sx; }
-    if (twice <= dx) { err += dx; y += sy; }
-  }
-}
-function poly(points, color, outline) {
-  const ys = points.map(p => p[1]), lo = Math.ceil(Math.min(...ys)), hi = Math.floor(Math.max(...ys));
-  for (let y = lo; y <= hi; y++) {
-    const cuts = [];
-    for (let i = 0; i < points.length; i++) {
-      const [a, b] = points[i], [c, d] = points[(i + 1) % points.length];
-      if ((b <= y && d > y) || (d <= y && b > y)) cuts.push(a + (y - b) * (c - a) / (d - b));
-    }
-    cuts.sort((a, b) => a - b);
-    for (let i = 0; i + 1 < cuts.length; i += 2) {
-      const x = Math.ceil(cuts[i]);
-      box(x, y, Math.max(0, Math.ceil(cuts[i + 1]) - x), 1, color);
-    }
-  }
-  if (outline) points.forEach(([x,y], i) => line(x,y,...points[(i + 1) % points.length],outline));
-}
-function oval(x, y, rx, ry, color) {
-  for (let j = -ry; j <= ry; j++) {
-    const n = Math.round(rx * Math.sqrt(1 - (j / ry) ** 2));
-    box(x - n, y + j, n * 2 + 1, 1, color);
-  }
-}
-function art(w, h, draw) {
-  const result = surface(w, h), previous = g;
-  g = result.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  draw();
-  g = previous;
-  return result;
-}
-
-function road(x, y) {
-  const court = Math.hypot((x - 497) * .64, (y - 368) * 1.12) - 54;
-  const lane = Math.abs(y - (385 + Math.sin((x - 400) / 49) * 15)) - (13 + 4 * Math.sin(x / 31));
-  const chapel = Math.abs(x - (422 + (y - 336) * .42)) - 15;
-  const chapelWalk = Math.max(chapel, 328 - y, y - 379);
-  const innWalk = Math.max(Math.abs(x - (613 - (y - 378) * .46)) - 15, 368 - y, y - 416);
-  const west = Math.max(Math.abs(x - (339 + Math.sin(y / 24) * 6)) - 11, 297 - y, y - 402);
-  return Math.min(court, lane, chapelWalk, innWalk, west);
-}
-
-// The warped Voronoi cells leave dark mortar and rounded shoulders between the stones.
-function cobble(x, y, grain) {
+export function cobble(x: number, y: number, grain: number) {
   const u = x + Math.sin(y * .62) * .75, v = (y + Math.cos(x * .4) * .7) * 1.52;
   const col = Math.floor(u / 10), row = Math.floor(v / 10);
   let nearest = Infinity, next = Infinity, sx = 0, sy = 0, tone = 0;
@@ -99,7 +22,7 @@ function cobble(x, y, grain) {
   const warm = tone % 4;
   return [shade + warm * 4, shade + 2, shade - warm * 3];
 }
-const terrain = art(W, H, () => {
+export const terrain = art(W, H, () => {
   const terrainPixels = g.createImageData(W, H), pixels = terrainPixels.data;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -139,13 +62,8 @@ const terrain = art(W, H, () => {
     }
   }
 });
-function inside(b, x, y) {
-  return x > b.x + 3 && x < b.x+b.w-3 && y > b.y + 3 && y < b.y+b.h;
-}
-function project(x,y,z) { return [x-z,y-z]; }
-
 // Samples a rectangular masonry texture on an east- or south-facing projected plane.
-function stoneFace(projectPixel, w, h, side = false) {
+export function stoneFace(projectPixel: (u: number,v: number) => Point, w: number, h: number, side: boolean = false) {
   const palette = side ? [111, 107, 99] : [94, 87, 77];
   for (let j=0; j<=h; j++) {
     const row = Math.floor(j / 5);
@@ -161,7 +79,7 @@ function stoneFace(projectPixel, w, h, side = false) {
     }
   }
 }
-function wall(x,y,len,h,vertical=false,thickness=6) {
+export function wall(x: number,y: number,len: number,h: number,vertical=false,thickness=6) {
   const w = vertical ? thickness : len, d = vertical ? len : thickness;
   const [a,b] = project(x,y,h);
   stoneFace((i,j) => project(x+i,y+d,h-j),w,h);
@@ -175,11 +93,11 @@ function wall(x,y,len,h,vertical=false,thickness=6) {
     }
   }
 }
-function arch(x,y,w,h,color,outline=ink) {
+export function arch(x: number,y: number,w: number,h: number,color: string,outline=ink) {
   const r=Math.floor(w/2);
   poly([[x-r,y],[x-r,y-h+5],[x-2,y-h+1],[x,y-h],[x+2,y-h+1],[x+r,y-h+5],[x+r,y]],color,outline);
 }
-function windowLight(x,y,z,vertical=false,chapel=true) {
+export function windowLight(x: number,y: number,z: number,vertical=false,chapel=true) {
   for(let j=0;j<17;j++) {
     const half = Math.min(5,j+1,17-j);
     for(let i=-half;i<=half;i++) {
@@ -195,8 +113,8 @@ function windowLight(x,y,z,vertical=false,chapel=true) {
   const [a,b]=project(x,y,z);
   line(a-(vertical?0:5),b-(vertical?5:0),a+(vertical?0:5),b+(vertical?5:0),'#d2c29d');
 }
-function ivy(x,y,height,seed) {
-  let last=[x,y];
+export function ivy(x: number,y: number,height: number,seed: number) {
+  let last: Point=[x,y];
   for(let j=1;j<height;j++){
     const nx=x-j+Math.round(Math.sin(j/4+seed)*3), ny=y-j;
     line(...last,nx,ny,'#3e4021');
@@ -209,9 +127,9 @@ function ivy(x,y,height,seed) {
     if(n%3===0) box(nx+dx,ny-dy-1,1,1,'#93934d');
   }
 }
-function roof(b,x,y) {
+export function roof(b: HouseDef,x: number,y: number) {
   const w=b.w, d=b.h, low=25, ridge=46;
-  const plane = (u,v,front) => project(x+u,y+(front?d/2:0)+v,front?ridge-v*(ridge-low)/(d/2):low+v*(ridge-low)/(d/2));
+  const plane = (u: number,v: number,front: boolean) => project(x+u,y+(front?d/2:0)+v,front?ridge-v*(ridge-low)/(d/2):low+v*(ridge-low)/(d/2));
   const palette=b.chapel?['#38434f','#455663','#4b5d6a','#586979','#53616d']:['#6d372c','#824633','#8a4e37','#9a5b42','#ae6c4b'];
   for (const front of [false,true]) {
     if (front) {
@@ -248,7 +166,7 @@ function roof(b,x,y) {
   line(...plane(-3,0,true),...plane(w+3,0,true),b.chapel?'#b5aa87':'#d39865');
   line(...plane(-3,1,true),...plane(w+3,1,true),b.chapel?'#536270':'#774632');
 }
-function gable(x,y,chapel) {
+export function gable(x: number,y: number,chapel?: boolean) {
   const a=chapel?23:17, base=y-24;
   poly([[x-a,base],[x-a+1,base-8],[x,base-29],[x+a,base-8],[x+a,base]],chapel?'#77766e':'#77563b',ink);
   for(let j=0;j<22;j++){
@@ -265,7 +183,7 @@ function gable(x,y,chapel) {
     oval(x,base-13,8,8,ink);
     oval(x,base-13,7,7,'#c8b790');
     oval(x,base-13,5,5,'#252841');
-    for(const [dx,dy,c] of [[0,-3,'#4c8da7'],[-3,0,'#a83e52'],[3,0,'#a34d70'],[0,3,'#5475ae']])
+    for(const [dx,dy,c] of [[0,-3,'#4c8da7'],[-3,0,'#a83e52'],[3,0,'#a34d70'],[0,3,'#5475ae']] as const)
       oval(x+dx,base-13+dy,2,2,c);
     box(x,base-18,1,11,'#ba9562'); box(x-5,base-13,11,1,'#ba9562');
   }else{
@@ -273,8 +191,9 @@ function gable(x,y,chapel) {
     box(x-2,base-11,2,7,'#dd9a4d'); box(x+1,base-11,2,7,'#b97a39');
   }
 }
-for(const b of houses){
-  b.facade = art(b.w+104,b.h+100,()=>{
+export const courtArt=houses.map(b=>{
+  let smoke: Point | undefined;
+  const facade = art(b.w+104,b.h+100,()=>{
     const x=84,y=76,f=y+b.h;
     wall(x,y,b.h,24,true,8);
     wall(x+b.w-7,y,b.h,24,true,7);
@@ -306,27 +225,28 @@ for(const b of houses){
       poly([[sx-5,sy-12],[sx,sy-17],[sx+15,sy-17],[sx+10,sy-12]],'#ad9b80',ink);
       line(sx-4,sy-12,sx+9,sy-12,'#d3ba92');
       poly([[sx,sy-13],[sx+3,sy-16],[sx+10,sy-16],[sx+7,sy-13]],'#191619','#5d5147');
-      b.smoke=[b.x+sx-84+5,b.y+sy-76-15];
+      smoke=[b.x+sx-84+5,b.y+sy-76-15];
     }
     gable(x+Math.floor(b.w/2)-16,f,b.chapel);
     for(const i of [-11,11]) wall(x+Math.floor(b.w/2)+i-4,f-2,5,21,false,5);
   });
-  b.back = art(b.w+30,b.h+27,()=>{
+  const back = art(b.w+30,b.h+27,()=>{
     const x=23,y=23;
     wall(x,y,b.h,19,true);
     wall(x,y,b.w,19);
     for(const i of [27,63,103]) windowLight(x+i,y+6,2,false,b.chapel);
     for(const i of [26,57]) windowLight(x+6,y+i,2,true,b.chapel);
   });
-  b.front = art(b.w+15,b.h+11,()=>{
+  const front = art(b.w+15,b.h+11,()=>{
     const x=8,y=5,m=Math.floor(b.w/2);
     wall(x+b.w-6,y+3,b.h-3,5,true);
     wall(x,y+b.h-5,m-8,5,false,5);
     wall(x+m+8,y+b.h-5,b.w-m-8,5,false,5);
     for(const i of [-11,9]) wall(x+m+i,y+b.h-4,3,9,false,4);
   });
-}
-function carpet(x,y,w,h,red=false) {
+  return [b,{facade,back,front,rugs:courtRugs(b),smoke}] as const;
+});
+export function carpet(x: number,y: number,w: number,h: number,red=false) {
   const colors=red?['#4e1428','#7c2338','#9c3048','#bf5360']:['#141744','#22297c','#293293','#3e50b4'];
   box(x,y,w,h,ink);
   box(x+1,y+1,w-2,h-2,'#ba8734');
@@ -345,8 +265,8 @@ function carpet(x,y,w,h,red=false) {
     box(m,y0,1,1,'#ffe28a');
   }
 }
-for(const b of houses) {
-  b.rugs=art(b.w,b.h,()=>{
+function courtRugs(b: House) {
+  return art(b.w,b.h,()=>{
     if(b.chapel) {
       box(0,0,b.w,b.h,'#534e46');
       for(let y=0;y<b.h;y+=8) for(let x=y%16===0?0:-8;x<b.w;x+=16){
@@ -361,7 +281,7 @@ for(const b of houses) {
       }
       carpet(20,10,90,27);
       carpet(50,34,31,52);
-      for(const [x,y,c] of [[25,28,'#af84ac'],[56,26,'#dab176'],[95,26,'#738fcb'],[30,56,'#7e90c3']]){
+      for(const [x,y,c] of [[25,28,'#af84ac'],[56,26,'#dab176'],[95,26,'#738fcb'],[30,56,'#7e90c3']] as const){
         for(let j=0;j<15;j++) for(let i=0;i<11;i++){
           if((i-5)**2/25+(j-7)**2/52>1 || hash(i,j)%11===0) continue;
           if(i===5||j===7) continue;
@@ -381,7 +301,7 @@ const crowns = [
   ['#382412','#603418','#854420','#a95421','#bc6527','#d97f32','#ef9b4b','#f5bd62'],
   ['#192b1b','#233923','#34512b','#416234','#527137','#6a8340','#83964a','#a6a859']
 ];
-const trees = Array.from({length:8},(_,i)=>art(64,68,()=>{
+export const trees = Array.from({length:8},(_,i)=>art(64,68,()=>{
   const r=rng(682+i*12), colors=crowns[i%crowns.length], leaves=[];
   for(let n=0;n<18;n++){
     const angle=n*2.399, d=Math.sqrt(n/18);

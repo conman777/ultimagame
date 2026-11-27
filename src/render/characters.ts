@@ -1,3 +1,9 @@
+import { itemDef } from '../data/items';
+import { art, box, ink, line, oval, poly } from '../engine/canvas';
+import { hash, rng } from '../random';
+import type { Actor, Npc, NpcRole, Point } from '../types';
+import { lettering } from './text';
+
 const costumes = {
   hero: ['#4a1119','#821c2b','#be2936','#f05b50','#574027','#b17c39','#f5c46d'],
   guard:['#142331','#294454','#426b80','#6e9aab','#34353a','#686a70','#a3a4a3'],
@@ -10,17 +16,17 @@ const costumes = {
   host: ['#203426','#325a3d','#578453','#8ba16a','#3f2618','#72432a','#b27a4b']
 };
 
-function person(x,y,o,showcase=false) {
+export function person(x: number,y: number,o: Actor,showcase=false) {
   x=Math.round(x); y=Math.round(y);
   const role=o.role || 'hero', colors=costumes[role];
   const [deep,shade,cloth,glint,root,hair,gold]=colors;
   const turn=o.dir===3?-1:1, back=o.dir===1&&!showcase;
   const step=o.combatMode&&!o.walk?2:[0,2,0,-2][o.walk||0], bob=Math.abs(step)?1:0;
   const armored=['hero','guard','captain'].includes(role)||o.equip?.armor==='Plate Mail';
-  const X=a=>x+turn*a, Y=b=>y+b;
-  const P=(p,c,edge=ink)=>poly(p.map(([a,b])=>[X(a),Y(b)]),c,edge);
-  const L=(a,b,c,d,color)=>line(X(a),Y(b),X(c),Y(d),color);
-  const D=(a,b,c)=>box(X(a),Y(b),1,1,c);
+  const X=(a: number)=>x+turn*a, Y=(b: number)=>y+b;
+  const P=(p: readonly Point[],c: string,edge: string | null=ink)=>poly(p.map(([a,b])=>[X(a),Y(b)]),c,edge??undefined);
+  const L=(a: number,b: number,c: number,d: number,color: string)=>line(X(a),Y(b),X(c),Y(d),color);
+  const D=(a: number,b: number,c: string)=>box(X(a),Y(b),1,1,c);
   if(!showcase) {
     oval(x+2,y,9,3,'rgba(16,13,12,.48)');
     oval(x+1,y,6,2,'rgba(13,11,10,.50)');
@@ -59,7 +65,7 @@ function person(x,y,o,showcase=false) {
     for(const i of [-15,-13,-11]){L(i,-24,i-2,-30,'#e8d4a4');D(i-2,-30,'#fff0b5');}
     L(-6,-20,3,-12,'#533821');D(1,-13,'#ffe2a6');
   }
-  if(items[o.equip?.weapon]?.ranged){
+  if(itemDef(o.equip?.weapon)?.ranged){
     const reach=o.combatMode?13:8;
     P([[reach-2,-23],[reach+4,-20],[reach+7,-14],[reach+6,-8],[reach,-3],
       [reach+3,-9],[reach+5,-14],[reach+3,-18]],'#a76b3d');
@@ -122,7 +128,7 @@ function person(x,y,o,showcase=false) {
   }
 }
 
-function portrait(role) {
+function portrait(role: NpcRole) {
   const [deep,shade,cloth,glint,root,hair,gold]=costumes[role];
   const monk=role==='monk', host=role==='host', guard=role==='guard', smith=role==='smith';
   return art(58,70,()=>{
@@ -223,4 +229,13 @@ function portrait(role) {
     for(const x of [5,52]){box(x-1,64,3,3,'#f6d286');box(x,65,1,1,'#a8753b');}
   });
 }
-const portraits = Object.fromEntries(['monk','guard','host','ranger','smith','herbalist'].map(role=>[role,portrait(role)]));
+export const portraits = Object.fromEntries((['monk','guard','host','ranger','smith','herbalist'] as const).map(role=>[role,portrait(role)]));
+
+export function drawCompanion(o: Npc){
+  person(o.x,o.y,o);
+  if(o.hp===undefined||!o.combatMode&&o.hp===o.maxHp) return;
+  const x=Math.round(o.x),y=Math.round(o.y)-34;
+  box(x-10,y,20,4,ink);box(x-9,y+1,18,2,'#513335');
+  box(x-9,y+1,Math.ceil(18*o.hp/o.maxHp!),2,'#82ad64');
+  if(!o.hp) lettering('Down',x-10,y-10,'#ddd5ad');
+}

@@ -1,5 +1,12 @@
+import { H, W, bridge, brook, brookX } from '../data/zones';
+import { art, box, g, ink, line, oval, poly } from '../engine/canvas';
+import { hash, rng } from '../random';
+import type { House, HouseArt, Point, WorldObject } from '../types';
+import { carpet, cobble, gable, ivy, roof, wall, windowLight } from './abbey';
+import { flame, itemIcon, roadBoard, taperFlame, timber } from './props';
+
 // Shared surface construction uses the same ground plane and masonry as Pilgrim's Court.
-function surfaceTerrain(roadAt,waterAt=()=>Infinity){
+export function surfaceTerrain(roadAt: (x: number,y: number) => number,waterAt: (x: number,y: number) => number=()=>Infinity){
   return art(W,H,()=>{
     const img=g.createImageData(W,H);
     for(let y=0;y<H;y++) for(let x=0;x<W;x++){
@@ -24,13 +31,10 @@ function surfaceTerrain(roadAt,waterAt=()=>Infinity){
     }
   });
 }
-function surfaceBuilding(name,x,y,w,h,{
-  tower=false,chapel=false,sign,icon
-}){
-  const b={name,x,y,w,h,chapel};
+export function surfaceBuilding(b: House): HouseArt {
+  const {w,h,tower=false,chapel=false,sign,icon}=b;
   const mid=Math.floor(w/2);
-  b.door={k:'door',x:x+mid,y:y+h,b};
-  b.rugs=art(w,h,()=>{
+  const rugs=art(w,h,()=>{
     box(0,0,w,h,'#514539');
     for(let j=0;j<h;j+=6) for(let i=j%4?-8:0;i<w;i+=16){
       const v=88+hash(i,j)%33, xx=Math.max(0,i);
@@ -40,7 +44,7 @@ function surfaceBuilding(name,x,y,w,h,{
     }
     carpet(mid-12,17,25,h-25,tower||!chapel);
   });
-  b.back=art(w+30,h+27,()=>{
+  const back=art(w+30,h+27,()=>{
     wall(23,23,h,19,true,8);
     wall(23,23,w,19,false,8);
     for(const i of [26,w-20]) windowLight(23+i,29,2,false,chapel);
@@ -49,12 +53,12 @@ function surfaceBuilding(name,x,y,w,h,{
       for(const i of [18,50]) line(6,23+i-17,23,23+i,'#543323');
     }
   });
-  b.front=art(w+15,h+11,()=>{
+  const front=art(w+15,h+11,()=>{
     wall(w+2,8,h-3,5,true);
     wall(8,h,mid-8,5);
     wall(16+mid,h,w-mid-8,5);
   });
-  b.facade=art(w+104,h+100,()=>{
+  const facade=art(w+104,h+100,()=>{
     const a=84,c=76,f=c+h,z=tower?48:25;
     wall(a,c,h,z,true,8);
     wall(a+w-7,c,h,z,true,7);
@@ -78,80 +82,10 @@ function surfaceBuilding(name,x,y,w,h,{
     }
     if(sign) roadBoard(a+mid-18,f-23,sign,icon);
   });
-  return b;
+  return {rugs,back,front,facade};
 }
 
-const briarLane=x=>368+Math.round(14*Math.sin((x-48)/100)+7*Math.cos(x/49));
-const brookX=y=>371+34*Math.sin((y-220)/128)+12*Math.sin(y/49);
-const brook=(x,y)=>Math.abs(x-brookX(y))-(16+4*Math.cos(y/39));
-const bridge={left:368,right:438,top:355,bottom:383};
-const onBridge=(x,y)=>x>=bridge.left&&x<=bridge.right&&y>=bridge.top+2&&y<=bridge.bottom-2;
-const tower=surfaceBuilding('Bandit Watchtower',567,226,86,79,{tower:true,sign:'WATCHTOWER'});
-const briarRoad=(x,y)=>Math.min(Math.abs(y-briarLane(x))-13,
-  Math.max(Math.abs(x-(610+(y-305)*.48))-11,302-y,y-381),
-  Math.hypot((x-470)*.75,y-286)-22);
-const briarwood={
-  buildings:[tower],objects:[],
-  terrain:surfaceTerrain(briarRoad,brook),
-  blocked:(x,y)=>brook(x,y)<=0&&!onBridge(x,y)
-};
-
-function zoneProp(zone,k,x,y,extra={}){
-  const o={k,x,y,...extra};
-  zone.objects.push(o);
-  return o;
-}
-function roomProp(zone,b,k,x,y,extra={}){
-  return zoneProp(zone,k,b.x+x,b.y+y,{b,...extra});
-}
-function roadPortal(zone,x,y,destination,arrival,label,kind='roadstone'){
-  return zoneProp(zone,'portal',x,y,{destination,arrival,label,kind,pick:[-26,-36,44,40]});
-}
-const briarWest=roadPortal(briarwood,38,briarLane(38),'court',[673,390],"PILGRIM'S COURT");
-const briarEast=roadPortal(briarwood,849,briarLane(849),'thornwatch',[69,367],'THORNWATCH','archway');
-briarwood.objects.push(tower.door);
-const ordersChest=roomProp(briarwood,tower,'chest',72,62,{
-  id:'sealed-orders-chest',relicChest:true,rx:7,ry:5
-});
-roomProp(briarwood,tower,'crate',70,25,{rx:7,ry:5});
-roomProp(briarwood,tower,'crate',71,35,{rx:7,ry:5});
-roomProp(briarwood,tower,'barrel',19,62,{rx:5,ry:4});
-for(const [x,y] of [[15,17],[72,47]]) roomProp(briarwood,tower,'torch',x,y,{light:35});
-roomProp(briarwood,tower,'banner',40,14,{red:true});
-zoneProp(briarwood,'campfire',568,352,{light:43,pick:[-18,-22,34,28],rx:9,ry:5});
-zoneProp(briarwood,'rack',542,329,{pick:[-23,-26,36,28],rx:12,ry:5});
-zoneProp(briarwood,'crate',553,353,{rx:7,ry:4});
-zoneProp(briarwood,'barrel',562,331,{rx:5,ry:5});
-zoneProp(briarwood,'shrine',448,321,{light:23,pick:[-31,-28,52,31],rx:14,ry:9});
-for(const [x,y,h] of [[426,293,17],[459,284,23],[475,307,11],[422,325,8]])
-  zoneProp(briarwood,'pillar',x,y,{height:h,rx:4,ry:4});
-for(const [i,item,x,y] of [['nightshade','Nightshade',481,307],['ash','Ash',453,324],
-  ['garlic','Garlic',494,323],['ginseng','Ginseng',496,302]]){
-  zoneProp(briarwood,'item',x,y,{item,id:'briar-'+i});
-}
-for(const [x,y,s] of [[368,316,13],[416,336,9],[368,410,12],[415,395,10],[446,270,11],
-  [474,284,8],[504,342,9],[522,401,10],[323,345,9],[376,438,10]]){
-  zoneProp(briarwood,'boulder',x,y,{size:s,pick:[-s,-s,s*2+1,s+4],rx:s-2,ry:4});
-}
-
-function forest(zone,seed,count,clear){
-  const r=rng(seed), planted=[];
-  for(let i=0;i<count;i++){
-    const x=Math.floor(18+r()*(W-36)), y=Math.floor(45+r()*(H-65)), variant=Math.floor(r()*8);
-    if(clear(x,y)||planted.some(([a,b])=>Math.hypot(x-a,y-b)<21)) continue;
-    planted.push([x,y]);zoneProp(zone,'tree',x,y,{variant,rx:4,ry:4});
-    if(i%3===0) zoneProp(zone,'shrub',x+14,y+8,{variant:i});
-  }
-}
-forest(briarwood,7602,535,(x,y)=>briarRoad(x,y)<17||brook(x,y)<19||
-  x>414&&x<510&&y>251&&y<391||x>524&&x<665&&y>191&&y<392||
-  x>293&&x<514&&y>357&&y<442||x>817&&y>320&&y<419);
-for(const [x,y,variant] of [[323,301,0],[349,325,6],[337,418,3],[410,454,2],[487,282,1],
-  [520,303,4],[435,267,7],[300,334,2],[523,438,0],[455,458,6]]){
-  zoneProp(briarwood,'tree',x,y,{variant,rx:4,ry:4});
-}
-
-function drawBrook(t){
+export function drawBrook(t: number){
   for(let i=0;i<260;i++){
     const n=hash(i,71), y=(n%H+Math.floor(t/105))%H;
     const x=Math.round(brookX(y))+(n>>>12)%26-13;
@@ -181,17 +115,9 @@ function drawBrook(t){
   }
 }
 
-function roadBoard(x,y,label,icon){
-  const width=Math.max(26,textWidth(label)+8+(icon?13:0));
-  const a=x-Math.floor(width/2);
-  poly([[a-2,y-7],[a+width-5,y-7],[a+width,y-4],[a+width-4,y+5],[a,y+5]],'#764d2d',ink);
-  line(a,y-6,a+width-6,y-6,'#c19656');
-  if(icon) itemIcon(icon,a+7,y+4,false);
-  lettering(label,a+(icon?15:3),y-4,'#ffe2a5');
-}
-function drawActTwoProp(o,t){
+export function drawActTwoProp(o: WorldObject,t: number){
   const x=Math.round(o.x),y=Math.round(o.y);
-  const P=(points,c)=>poly(points.map(([a,b])=>[x+a,y+b]),c,ink);
+  const P=(points: readonly Point[],c: string)=>poly(points.map(([a,b])=>[x+a,y+b]),c,ink);
   if(o.k==='portal'){
     if(o.kind==='archway'){
       wall(x-9,y-21,7,23,true,8);
@@ -199,9 +125,9 @@ function drawActTwoProp(o,t){
       wall(x-8,y-18,37,27,true,9);
       for(const j of [-18,-6,7,18]) line(x-35,y+j-27,x-27,y+j-27,'#e0c395');
     }else wall(x-5,y-16,10,17,false,9);
-    roadBoard(x-12,y-31,o.label);
+    roadBoard(x-12,y-31,o.label!);
   }else if(o.k==='boulder'){
-    const s=o.size;
+    const s=o.size!;
     oval(x,y+1,s+2,4,'#35412d');
     P([[-s,-3],[-s+2,-8],[-3,-s],[s-4,-s+2],[s,-6],[s-1,0],[2,3],[-s+2,1]],'#6e7065');
     P([[-s+3,-6],[-3,-s+1],[s-4,-s+3],[2,-6],[-4,-4]],'#91917b');

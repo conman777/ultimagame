@@ -1,6 +1,27 @@
 # Vesper Abbey · The Bell & The Crypt / The Thorn Conspiracy
 
-Open [index.html](index.html) in Chrome or another desktop browser to begin in Pilgrim’s Court. Warden Vale has lost the key to the Rose Chapel reliquary, and something is scratching beneath the flagstones. Speak to Vale, Brother Oren, and Mara to follow the trail.
+## Run locally or on your LAN
+
+Use Node.js 20.19+ or 22.12+.
+
+```sh
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite. To play from another device on the same Wi-Fi or wired LAN, open the **Network** URL printed by Vite on that device.
+
+```sh
+npm run typecheck
+npm run build
+npm run preview
+```
+
+The production build is in `dist/`. Serve that directory with any static HTTP server, including under a subdirectory. The bundle has no external runtime requests.
+
+## Play
+
+Begin in Pilgrim’s Court. Warden Vale has lost the key to the Rose Chapel reliquary, and something is scratching beneath the flagstones. Speak to Vale, Brother Oren, and Mara to follow the trail.
 
 | Control | Action |
 | --- | --- |
@@ -8,7 +29,7 @@ Open [index.html](index.html) in Chrome or another desktop browser to begin in P
 | Click an object, door, or villager | Interact |
 | Click a hostile creature | Enter combat and close into melee, or fire the equipped bow |
 | **C** / **Space** | Toggle combat stance / attack with the equipped weapon |
-| **B** or double-click the Wayfarer | Open equipment and the Leather Backpack |
+| **B** or double-click the Wayfarer | Open the paperdoll and Leather Backpack. Switch to the Sera tab after recruiting her |
 | **J** | Open the Chronicle, with Act I and Act II tabs, Save, Load, and Reset |
 | **F5** / **F9** | Save / restore the Chronicle in this browser |
 | **M** | Open the Spellbook and check the reagent pouch |
@@ -18,7 +39,7 @@ Open [index.html](index.html) in Chrome or another desktop browser to begin in P
 | Click the quilted bed at Pilgrim Inn | Rest until dawn and restore full health and mana |
 | **Esc** | Close the active gump or cancel an action |
 
-Select a backpack item to use, equip, or drop it. The paperdoll's **W**, **S**, **A**, and **L** slots return equipped gear to the backpack when clicked. Click **+trade** while talking to Mara, then click a price to buy or sell. The Shortbow costs 10 gold and spends one arrow per shot. Buy a quiver of 10 for 4 gold, or pick up arrow bundles in the court and crypt.
+Select a backpack item to use, equip, or drop it. The paperdoll's **W**, **S**, **A**, and **L** slots return equipped gear to the backpack when clicked. Click **+trade** with Mara, Garrick, or Elira, or **+reagents** with Brother Oren. Click a price to buy, or use Mara’s **Sell** tab to sell. The Shortbow costs 10 gold and spends one arrow per shot. Buy a quiver of 10 for 4 gold, or pick up arrow bundles in the court and crypt.
 
 Spells spend MP and reagents from the pouch. Gather Garlic, Ginseng, Sulfurous Ash, and Nightshade in the gardens and crypt, or buy them from Mara and Brother Oren (**+reagents**). Mana slowly returns outside combat, and a Healing Potion restores up to 6 MP alongside its healing. Aim Vas Flam at a foe or let the spell select the nearest foe in its line of fire.
 
@@ -39,4 +60,4 @@ Garrick's smithy sells the **Longbow** (+7 ATK), **Tempered Blade** (+8 ATK), **
 | **5 · In Vas Mani** | 8 MP, Garlic, Ginseng, and Sulfurous Ash | Fully heals nearby party members |
 | **6 · Kal Vas Flam** | 10 MP, Sulfurous Ash, Nightshade, and Ginseng | Deals heavy fire damage to nearby visible enemies |
 
-The game runs offline with a 400 × 250 canvas. JavaScript draws the maps, sprites, lighting, and interface and synthesizes sound through Web Audio. Saves stay in the browser's local storage, and existing Act I saves still load. Saves track all four zones, the companion, learned spells, defeated enemies, and both acts’ quests.
+The game runs offline with a 400 × 250 canvas. The TypeScript modules draw the maps, sprites, lighting, and interface and synthesizes sound through Web Audio. Saves stay in local storage under `vesper-abbey.act-i` for the address you use to play. The game migrates existing Act I saves when you load them. To move a save to a new address, copy that local-storage entry to the new address or keep serving the game at its previous address. Saves track all four zones, the companion, learned spells, defeated enemies, and both acts’ quests.

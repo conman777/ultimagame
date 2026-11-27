@@ -1,5 +1,13 @@
-function itemIcon(k,x,y,lit=true,t=0) {
-  const P=(p,c)=>poly(p.map(([a,b])=>[x+a,y+b]),c,ink);
+import { itemDef } from '../data/items';
+import { art, box, g, ink, line, oval, poly, project } from '../engine/canvas';
+import { hash, rng } from '../random';
+import type { ItemId, LootId, Point, WorldObject } from '../types';
+import { arch, stoneFace, trees, wall } from './abbey';
+import { person } from './characters';
+import { lettering, textWidth } from './text';
+
+export function itemIcon(k: LootId,x: number,y: number,lit=true,t=0) {
+  const P=(p: readonly Point[],c: string)=>poly(p.map(([a,b])=>[x+a,y+b]),c,ink);
   if(k==='Bread'){
     P([[-6,-1],[-6,-4],[-3,-7],[2,-7],[5,-5],[6,-2],[3,0],[-4,0]],'#bb7033');
     line(x-4,y-4,x-2,y-6,'#f6c67a'); line(x-1,y-3,x+1,y-6,'#f6c67a');
@@ -16,7 +24,7 @@ function itemIcon(k,x,y,lit=true,t=0) {
     box(x-2,y-7,4,7,ink); box(x-1,y-7,2,6,'#ecd7a1');
     box(x,y-8,1,1,'#4b3529');
     if(lit) taperFlame(x,y-8,t);
-  }else if(items[k]?.spell!==undefined||k==='Sealed Orders'){
+  }else if(itemDef(k)?.spell!==undefined||k==='Sealed Orders'){
     P([[-6,-9],[3,-9],[7,-7],[4,0],[-5,0],[-7,-3]],'#ba935d');
     line(x-5,y-8,x+3,y-8,'#f1daa1');line(x-4,y-6,x+3,y-6,'#876646');
     oval(x+2,y-3,2,2,k==='Greater Heal Scroll'?'#438d69':'#8b3943');
@@ -38,7 +46,7 @@ function itemIcon(k,x,y,lit=true,t=0) {
     P([[-4,-1],[-4,-8],[-2,-10],[2,-10],[4,-8],[4,-1],[2,0],[-2,0]],'#b68038');
     box(x-2,y-7,5,5,'#e3a84b'); box(x-1,y-6,2,3,'#fff1a1');
     line(x,y-8,x,y-2,'#78532e'); box(x-1,y-11,3,1,ink);
-  }else if(items[k]?.ranged){
+  }else if(itemDef(k)?.ranged){
     P([[-4,-12],[1,-11],[5,-8],[6,-5],[4,-2],[-2,1],[0,-2],[3,-5],[2,-8]],'#9b582d');
     line(x-4,y-11,x-2,y,'#edd79a');line(x+1,y-10,x+4,y-7,'#f6c57b');
     box(x+3,y-5,2,2,'#ce9353');
@@ -65,16 +73,16 @@ function itemIcon(k,x,y,lit=true,t=0) {
     P([[-6,-5],[-5,-8],[-1,-6],[0,-4],[-3,-3]],'#567245');
     P([[0,-7],[2,-10],[5,-9],[6,-6],[3,-4],[1,-5]],'#874b9f');
     box(x+3,y-8,2,1,'#d799d1');box(x+2,y-6,1,1,'#efa96f');
-  }else if(items[k]?.slot==='weapon'){
+  }else if(itemDef(k)?.slot==='weapon'){
     const color=k==='Blessed Blade'?'#ffe08f':k==='Steel Sword'?'#d4e8e8':'#9eb2b9';
     P([[-5,-1],[-2,-5],[4,-11],[6,-11],[6,-9],[0,-3],[-3,0]],color);
     line(x-1,y-5,x+4,y-10,'#fff1d4');line(x-4,y-6,x+1,y-2,'#c69c50');
     box(x-5,y-1,2,2,'#956a36');
-  }else if(items[k]?.slot==='shield'){
+  }else if(itemDef(k)?.slot==='shield'){
     P([[-6,-10],[-3,-12],[4,-12],[6,-10],[5,-5],[1,0],[-3,-2],[-6,-6]],'#ba9a60');
     P([[-4,-10],[4,-10],[4,-6],[1,-2],[-3,-4],[-4,-7]],k==='Kite Shield'?'#41668a':'#8c542c');
     line(x,y-9,x,y-4,'#f4d37e');line(x-2,y-7,x+2,y-7,'#f4d37e');
-  }else if(items[k]?.slot==='armor'){
+  }else if(itemDef(k)?.slot==='armor'){
     P([[-3,-11],[3,-11],[7,-8],[5,-5],[3,-6],[3,0],[-4,0],[-4,-6],[-6,-5],[-8,-8]],'#8f9b9e');
     line(x-5,y-8,x+3,y-9,'#e4e1ce');
     for(let i=-7;i<0;i+=2) line(x-3,y+i,x+2,y+i,k==='Plate Mail'?'#c9d4d3':'#525c6b');
@@ -85,9 +93,9 @@ function itemIcon(k,x,y,lit=true,t=0) {
     }
   }
 }
-function timber(x,y,w,d,z) {
+export function timber(x: number,y: number,w: number,d: number,z: number) {
   const a=x-Math.floor(w/2), b=y-d;
-  const p=(u,v,h)=>project(a+u,b+v,h);
+  const p=(u: number,v: number,h: number)=>project(a+u,b+v,h);
   for (const [u,v] of [[2,2],[w-2,2],[2,d-1],[w-2,d-1]]) {
     poly([p(u-1,v,z),p(u+2,v,z),p(u+2,v,0),p(u-1,v,0)],'#694123',ink);
     line(...p(u,v,z-2),...p(u,v,2),'#b78047');
@@ -103,24 +111,24 @@ function timber(x,y,w,d,z) {
   line(...p(1,1,z),...p(w-1,1,z),'#d19a62');
   line(...p(w-1,2,z),...p(w-1,d-1,z),'#c58b52');
 }
-function vial(x,y,c) {
+export function vial(x: number,y: number,c: string) {
   box(x-1,y-7,3,4,ink); box(x,y-7,1,4,'#c5c0ae');
   oval(x,y-2,4,3,ink); oval(x,y-2,3,2,c);
   box(x-2,y-3,2,1,'#eeefd2'); box(x,y-1,2,1,'#312933');
 }
-function flame(x,y,clock) {
+export function flame(x: number,y: number,clock: number) {
   const sway=(Math.floor(clock/95)+x)%3-1;
   poly([[x-4,y],[x-4,y-3],[x-2,y-5],[x+sway,y-9],[x+1,y-5],[x+3,y-7],[x+4,y-3],[x+3,y+1]],'#a94329',ink);
   poly([[x-3,y],[x-2,y-4],[x+sway,y-6],[x+1,y-3],[x+3,y-4],[x+3,y]],'#f58f2d');
   poly([[x-2,y],[x,y-4],[x+1,y-1],[x+2,y-2],[x+2,y+1]],'#ffe992');
   box(x-2,y+1,5,1,'#d75922');
 }
-function taperFlame(x,y,t) {
+export function taperFlame(x: number,y: number,t: number) {
   box(x,y-3,1,3,'#db7930');
   box(x+Math.floor(t/143+x)%3-1,y-4,1,2,'#e9a740');
   box(x,y-2,1,2,'#fff3b2');
 }
-function door(o,cut) {
+export function door(o: WorldObject,cut: boolean) {
   let {x,y}=o;
   if(cut && o.open) {
     line(x-7,y-2,x-7,y-10,'#402617');
@@ -146,8 +154,8 @@ function door(o,cut) {
   line(x-12,y,x+10,y,'#1e1a18');
   line(x-10,y+1,x+8,y+1,'#afa28c');
 }
-function well(x,y,clock) {
-  const rim=(a,b)=>[[x-a,y-b-4],[x-a+5,y-b-10],[x+a-5,y-b-10],[x+a,y-b-4],[x+a,y-b+3],[x+a-5,y-b+8],[x-a+5,y-b+8],[x-a,y-b+3]];
+function well(x: number,y: number,clock: number) {
+  const rim=(a: number,b: number): Point[]=>[[x-a,y-b-4],[x-a+5,y-b-10],[x+a-5,y-b-10],[x+a,y-b-4],[x+a,y-b+3],[x+a-5,y-b+8],[x-a+5,y-b+8],[x-a,y-b+3]];
   oval(x+3,y+4,22,7,'rgba(0,0,0,.36)');
   poly(rim(21,0),'#756c61',ink);
   poly(rim(21,6),'#aa9d84',ink);
@@ -172,7 +180,7 @@ function well(x,y,clock) {
   oval(x-4,y-14,7,3,ink); oval(x-4,y-15,6,2,'#bdaf90'); oval(x-4,y-15,4,1,'#5690a4');
   box(x-5,y-19,1,6,'#9fd9d3'); box(x-3,y-17,1,4,'#75bbc0'); box(x-6,y-18,1,1,'#d0e7d6');
 }
-function foliage(x,y,salt) {
+function foliage(x: number,y: number,salt: number) {
   const r=rng(salt);
   oval(x,y,12,4,'rgba(18,22,13,.47)');
   for(let i=0;i<110;i++){
@@ -183,7 +191,7 @@ function foliage(x,y,salt) {
   }
 }
 
-function banner(x,y,t,red) {
+function banner(x: number,y: number,t: number,red?: boolean) {
   const sway=Math.round(Math.sin(t/570+x)*2);
   const cloth=red?'#8c2d3b':'#3a4989', fold=red?'#b94954':'#596aab';
   line(x-10,y-23,x+10,y-23,'#b99058');
@@ -194,7 +202,7 @@ function banner(x,y,t,red) {
   line(x,y-17,x+sway,y-7,'#d9a853'); line(x-3,y-13,x+4,y-13,'#e5c57d');
   line(x-2,y-15,x+3,y-10,'#b5894e'); box(x,y-13,1,1,'#fff0af');
 }
-function flowerbed(x,y) {
+function flowerbed(x: number,y: number) {
   wall(x-17,y-12,33,3,false,14);
   box(x-18,y-14,29,10,'#4b3b25');
   for(let i=0;i<55;i++){
@@ -207,7 +215,7 @@ function flowerbed(x,y) {
     }
   }
 }
-function placeSetting(x,y,cheese) {
+function placeSetting(x: number,y: number,cheese: boolean) {
   oval(x,y,4,2,'#473b32'); oval(x,y-1,3,1,'#d2c3a2');
   box(x-2,y-1,1,1,'#eee0b5');
   if(cheese){
@@ -220,34 +228,14 @@ function placeSetting(x,y,cheese) {
   box(x+5,y-7,3,1,'#e5c29a');
 }
 
-const propNames={
-  well:'the pilgrim fountain', torch:'an iron brazier', hearth:'a stone hearth', altar:'the altar of the rose',
-  shelf:'a shelf of chronicles', pew:'an oaken pew', chair:'an oaken stool', chest:'a cedar chest',
-  pillar:'a carved stone pillar', table:'a table set for supper', crate:'a supply crate', barrel:'an ironbound keg',
-  banner:'a banner of the abbey', tapestry:'a woven abbey tapestry', cauldron:'a bubbling cauldron',
-  bar:'a well-worn oak counter', bed:'a quilted bed for pilgrims', cart:'a vintner\'s handcart',
-  sign:'The Pilgrim Inn', board:'Lost brass key. Ask the warden.', flowers:'a bed of late-blooming asters',
-  tree:'an autumn tree', shrub:'a flowering shrub', wall:'a low garden wall'
-};
-// Bounds are relative to a prop's ground anchor and follow the northwest projection.
-const propBounds={
-  well:[-22,-20,45,29], torch:[-10,-28,13,29], hearth:[-25,-32,43,33],
-  altar:[-25,-23,34,24], shelf:[-27,-23,28,22], pew:[-24,-18,24,19], chair:[-17,-18,15,19],
-  chest:[-15,-17,20,18], pillar:[-23,-23,24,24], table:[-25,-23,34,24],
-  crate:[-15,-13,20,14], barrel:[-6,-14,13,16], banner:[-11,-24,23,24],
-  tapestry:[-11,-24,23,24], cauldron:[-9,-18,19,20], bar:[-30,-21,44,21],
-  bed:[-18,-25,28,26], cart:[-22,-16,37,18], sign:[-17,-25,24,26],
-  board:[-16,-23,30,24], flowers:[-20,-18,36,20], shrub:[-12,-12,24,14]
-};
-
-function prop(o,t) {
+export function prop(o: WorldObject,t: number) {
   const x=Math.round(o.x), y=Math.round(o.y);
   if(o.k==='folk'||o.k==='hero'){person(x,y,o);return;}
-  if(o.k==='tree'){g.drawImage(trees[o.variant],x-42,y-63);return;}
-  if(o.k==='shrub'){foliage(x,y,o.variant);return;}
+  if(o.k==='tree'){g.drawImage(trees[o.variant!],x-42,y-63);return;}
+  if(o.k==='shrub'){foliage(x,y,o.variant!);return;}
   if(o.k==='well'){well(x,y,t);return;}
-  if(o.k==='item'){itemIcon(o.item,x,y-(o.z||0),o.lit,t);return;}
-  if(o.k==='wall'){g.drawImage(o.sprite,x-25,y-23);return;}
+  if(o.k==='item'){itemIcon(o.item!,x,y-(o.z||0),o.lit,t);return;}
+  if(o.k==='wall'){g.drawImage(wallSprite(o),x-25,y-23);return;}
   if(o.k==='pillar'){
     const h=o.height||15;
     wall(x-4,y-5,8,4,false,8);
@@ -264,8 +252,8 @@ function prop(o,t) {
     return;
   }
   if(o.k==='hearth'){
-    const front=(i,j)=>[x-25+i+Math.floor(j*.47),y-25+j];
-    const side=(i,j)=>[x+i+Math.floor(j*.47),y-25-i+j];
+    const front=(i: number,j: number): Point=>[x-25+i+Math.floor(j*.47),y-25+j];
+    const side=(i: number,j: number): Point=>[x+i+Math.floor(j*.47),y-25-i+j];
     stoneFace(front,25,22);
     stoneFace(side,7,22,true);
     poly([[x-25,y-25],[x-18,y-32],[x+7,y-32],[x,y-25]],'#9b8a74',ink);
@@ -428,14 +416,34 @@ function prop(o,t) {
     oval(x,y-6,9,5,'#231f20'); oval(x-1,y-6,7,4,'#444143');
     line(x-7,y-6,x-5,y-3,'#71635a');
     oval(x,y-10,9,3,'#938174'); oval(x,y-10,7,2,'#322826');
-    oval(x,y-10,6,1,o.source.lit?'#85613b':'#494032');
-    if(o.source.lit) {
+    oval(x,y-10,6,1,o.source?.lit?'#85613b':'#494032');
+    if(o.source?.lit) {
       box(x-3,y-2,7,1,'#923f27');
       box(x-1,y-2,2,1,'#e68a39');
     }
-    if(o.source.lit) for(let i=0;i<4;i++){
+    if(o.source?.lit) for(let i=0;i<4;i++){
       const age=(Math.floor(t/130)+i*3)%12,a=x+hash(i,1)%10-5;
       box(a,age<3?y-10:y-11-age,age<3?2:1,1,age<3?'#d1ae62':'rgba(206,194,176,.5)');
     }
   }
 }
+
+const wallSprites=new WeakMap<WorldObject,HTMLCanvasElement>();
+function wallSprite(o: WorldObject): HTMLCanvasElement {
+  const cached=wallSprites.get(o);
+  if(cached) return cached;
+  const {len,vertical,height}=o.wall!;
+  const sprite=art((vertical?7:len)+28,(vertical?len:7)+27,()=>wall(25,23,len,height,vertical,6));
+  wallSprites.set(o,sprite);
+  return sprite;
+}
+
+export function roadBoard(x: number,y: number,label: string,icon?: ItemId){
+  const width=Math.max(26,textWidth(label)+8+(icon?13:0));
+  const a=x-Math.floor(width/2);
+  poly([[a-2,y-7],[a+width-5,y-7],[a+width,y-4],[a+width-4,y+5],[a,y+5]],'#764d2d',ink);
+  line(a,y-6,a+width-6,y-6,'#c19656');
+  if(icon) itemIcon(icon,a+7,y+4,false);
+  lettering(label,a+(icon?15:3),y-4,'#ffe2a5');
+}
+

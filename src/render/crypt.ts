@@ -1,33 +1,12 @@
-// Cutaway masonry uses the same ground plane and northwest height projection as the court.
-const cryptRooms = [
-  [40,152,112,224], [112,96,264,224], [264,168,280,200],
-  [280,136,376,224], [216,80,248,96], [192,40,376,80]
-];
-const cryptEntry = [66,196];
-const inCrypt = (x,y) => cryptRooms.some(([a,b,c,d])=>x>=a&&x<c&&y>=b&&y<d);
-const cryptObjects = [
-  {k:'stairs',id:'stairs',x:65,y:213,pick:[-13,-24,31,24]},
-  {k:'torch',id:'entry-sconce',x:68,y:156,light:49,lit:true},
-  {k:'torch',id:'hall-sconce',x:174,y:106,light:56,lit:false},
-  {k:'torch',id:'gate-sconce',x:261,y:107,light:48,lit:true},
-  {k:'torch',id:'east-sconce',x:327,y:141,light:53,lit:true},
-  {k:'torch',id:'vault-sconce',x:355,y:50,light:53,lit:true},
-  {k:'torch',id:'apse-sconce',x:218,y:47,light:42,lit:true},
-  {k:'lever',id:'portcullis',x:355,y:153,pick:[-13,-23,22,25]},
-  {k:'gate',id:'gate-bars',x:232,y:87,pick:[-19,-20,39,22]},
-  {k:'chest',id:'kite-chest',x:347,y:195,rx:8,ry:8},
-  {k:'chest',id:'thorn-chest',x:354,y:69,rx:8,ry:7,relicChest:true},
-  ...[[151,151],[244,151],[151,212],[244,212]].map(([x,y])=>
-    ({k:'pillar',x,y,rx:5,ry:7,height:19})),
-  ...[[186,148],[221,176],[135,186],[302,208]].map(([x,y])=>
-    ({k:'sarcophagus',x,y,rx:9,ry:10,pick:[-20,-21,23,23]})),
-  ...[[51,159],[141,106],[258,214],[370,143],[198,47]].map(([x,y])=>
-    ({k:'web',x,y,pick:[-18,-22,18,16]})),
-  ...[[76,217],[164,179],[233,136],[303,155],[333,73],[366,211]].map(([x,y])=>
-    ({k:'skulls',x,y,pick:[-7,-9,15,12]}))
-];
+import { inCrypt } from '../data/zones';
+import { art, box, ink, line, oval, poly } from '../engine/canvas';
+import { state } from '../engine/state';
+import { hash } from '../random';
+import type { Point, WorldObject } from '../types';
+import { wall } from './abbey';
+import { prop } from './props';
 
-const cryptFloor = art(400,250,()=>{
+export const cryptFloor = art(400,250,()=>{
   box(0,0,400,250,'#131219');
   for(let y=36;y<228;y++) for(let x=36;x<380;x++){
     if(!inCrypt(x,y)) continue;
@@ -62,7 +41,7 @@ const cryptFloor = art(400,250,()=>{
     }
   }
 });
-const cryptRim = art(400,250,()=>{
+export const cryptRim = art(400,250,()=>{
   for(let y=40;y<=224;y+=8) for(let x=40;x<=376;x+=8){
     if(!inCrypt(x,y)&&inCrypt(x,y-1)){
       let end=x+8;
@@ -79,16 +58,10 @@ const cryptRim = art(400,250,()=>{
   }
 });
 
-function cryptBlocked(x,y) {
-  return !inCrypt(x,y) || !inCrypt(x-2,y) || !inCrypt(x+2,y) ||
-    !inCrypt(x,y-2) || !inCrypt(x,y+2) ||
-    (!state.flags.open.portcullis&&y>=84&&y<=91&&x>=216&&x<248) ||
-    cryptObjects.some(o=>o.rx&&Math.abs(x-o.x)<o.rx&&y>o.y-o.ry&&y<o.y+2);
-}
-function cryptProp(o,t) {
+export function cryptProp(o: WorldObject,t: number) {
   const x=Math.round(o.x), y=Math.round(o.y);
-  const P=(points,color)=>poly(points.map(([a,b])=>[x+a,y+b]),color,ink);
-  const L=(a,b,c,d,color)=>line(x+a,y+b,x+c,y+d,color);
+  const P=(points: readonly Point[],color: string)=>poly(points.map(([a,b])=>[x+a,y+b]),color,ink);
+  const L=(a: number,b: number,c: number,d: number,color: string)=>line(x+a,y+b,x+c,y+d,color);
   if(o.k==='stairs'||o.k==='trapdoor'){
     if(o.k==='stairs'||state.flags.open.trapdoor){
       P([[-13,-22],[1,-22],[15,-8],[15,-1],[-13,-1]],'#221e21');

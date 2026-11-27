@@ -1,6 +1,15 @@
+import { rng } from '../random';
+import type { ZoneId } from '../types';
+import { toast } from './selection';
+import { state } from './state';
+
 // Small, gain-limited synthesized voices. All notes, envelopes and noise are generated here.
-let audioContext, audioMaster, audioNoise;
-let nextNote=0, tuneStep=0, tuneZone='';
+let audioContext: AudioContext | undefined;
+let audioMaster: GainNode;
+let audioNoise: AudioBuffer;
+let nextNote=0, tuneStep=0, tuneZone: ZoneId | undefined;
+type Wave = OscillatorType | 'noise';
+type Note = [start: number,end: number,duration: number,volume: number,shape: Wave,cutoff?: number,offset?: number];
 const cues={
   cobble:[[92,61,.045,.027,'noise',1050]],
   wood:[[154,74,.063,.032,'triangle'],[100,82,.03,.016,'noise',600]],
@@ -24,8 +33,8 @@ const cues={
   heal:[[523,523,.24,.032,'sine',0,.07],[659,659,.27,.032,'sine',0,.14],[1047,1047,.35,.03,'sine',0,.21]],
   level:[[392,392,.15,.057,'triangle'],[523,523,.15,.055,'triangle',0,.115],
     [659,659,.17,.054,'triangle',0,.23],[784,784,.39,.049,'triangle',0,.345]]
-};
-function unlockAudio(){
+} satisfies Record<string,Note[]>;
+export function unlockAudio(){
   const Audio=window.AudioContext;
   if(!Audio) return;
   if(!audioContext){
@@ -40,45 +49,55 @@ function unlockAudio(){
   }
   if(audioContext.state==='suspended') audioContext.resume().catch(()=>{});
 }
-function voice(at, start, end, duration, volume, shape='triangle', cutoff=0, offset=0){
+function voice(at: number, start: number, end: number, duration: number, volume: number, shape: Wave='triangle', cutoff=0, offset=0){
   at+=offset;
-  const ctx=audioContext, gain=ctx.createGain();
-  const noise=shape==='noise', source=noise?ctx.createBufferSource():ctx.createOscillator();
-  const filter=noise?ctx.createBiquadFilter():null;
-  if(noise){
-    source.buffer=audioNoise;
+  const ctx=audioContext;
+  if(!ctx) return;
+  const gain=ctx.createGain();
+  let source: AudioScheduledSourceNode;
+  let samples: AudioBufferSourceNode | undefined;
+  let filter: BiquadFilterNode | undefined;
+  if(shape==='noise'){
+    samples=ctx.createBufferSource();
+    samples.buffer=audioNoise;
+    filter=ctx.createBiquadFilter();
+    source=samples;
     filter.type='lowpass';
     filter.frequency.setValueAtTime(cutoff,at);
     filter.frequency.exponentialRampToValueAtTime(Math.max(90,cutoff*end/start),at+duration);
     source.connect(filter).connect(gain);
   }else{
-    source.type=shape;
-    source.frequency.setValueAtTime(start,at);
-    source.frequency.exponentialRampToValueAtTime(end,at+duration);
-    source.connect(gain);
+    const oscillator=ctx.createOscillator();
+    oscillator.type=shape;
+    oscillator.frequency.setValueAtTime(start,at);
+    oscillator.frequency.exponentialRampToValueAtTime(end,at+duration);
+    oscillator.connect(gain);
+    source=oscillator;
   }
   gain.gain.setValueAtTime(.0001,at);
   gain.gain.exponentialRampToValueAtTime(volume,at+.009);
   gain.gain.exponentialRampToValueAtTime(.0001,at+duration);
   gain.connect(audioMaster);
-  source.start(at,noise?waveOffset(at):0);
+  if(samples) samples.start(at,waveOffset(at));
+  else source.start(at);
   source.stop(at+duration+.015);
   source.onended=()=>{source.disconnect();filter?.disconnect();gain.disconnect();};
 }
-function waveOffset(at){return at%.28;}
-function sound(name){
+function waveOffset(at: number){return at%.28;}
+export function sound(name: keyof typeof cues){
   if(!audioContext||state.muted) return;
-  for(const note of cues[name]||[]) voice(audioContext.currentTime,...note);
+  const notes: Note[]=cues[name];
+  for(const note of notes) voice(audioContext.currentTime,...note);
 }
-function syncSound(){
+export function syncSound(){
   if(!audioContext) return;
   audioMaster.gain.setTargetAtTime(state.muted?0:.67,audioContext.currentTime,.016);
   nextNote=0;
 }
-function toggleSound(){
+export function toggleSound(){
   state.muted=!state.muted;
   syncSound();
-  toast(state.muted?'Sound muted.':'Sound restored.',player);
+  toast(state.muted?'Sound muted.':'Sound restored.',state.player);
 }
 const melodies={
   court:[55,62,67,71,57,64,69,72,53,60,65,69,55,62,67,62,52,59,64,67,53,60,65,64,50,57,62,65,55,62,67,null],
@@ -86,12 +105,12 @@ const melodies={
   thornwatch:[57,64,69,72,55,62,67,71,53,60,65,69,55,62,67,null],
   crypt:[45,52,57,60,43,50,55,null,41,48,53,57,45,52,57,null,38,45,50,53,40,47,52,55,41,48,53,52,45,52,60,null]
 };
-function updateSound(){
+export function updateSound(){
   if(audioContext?.state!=='running'||state.muted) return;
   const t=audioContext.currentTime;
   if(tuneZone!==state.zone){tuneZone=state.zone;tuneStep=0;nextNote=t+.1;}
   if(t<nextNote) return;
-  const notes=melodies[tuneZone], note=notes[tuneStep++%notes.length];
+  const notes=melodies[state.zone], note=notes[tuneStep++%notes.length];
   const duration=tuneStep%4===1?.67:.47;
   if(note!==null){
     const hz=440*2**((note-69)/12);

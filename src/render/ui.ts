@@ -1,74 +1,22 @@
-// Bitmap lettering and ornamental UI. All glyph masks also define their own outline.
-const glyphs = {
-  A:'..X../.X.X./.X.X./.XXX./.X.X./.X.X./XX.XX', B:'XXX./.X.X/.X.X/.XX./.X.X/.X.X/XXX.',
-  C:'.XXX/X..X/X.../X.../X.../X..X/.XX.', D:'XXX./.X.X/.X.X/.X.X/.X.X/.X.X/XXX.',
-  E:'XXXX/.X.X/.X../.XX./.X../.X.X/XXXX', F:'XXXX/.X.X/.X../.XX./.X../.X../XXX.',
-  G:'.XX/X../X../X.X/X.X/X.X/.XX', H:'X.X/X.X/X.X/XXX/X.X/X.X/X.X',
-  I:'XXX/.X./.X./.X./.X./.X./XXX', J:'..X/..X/..X/..X/..X/X.X/.X.',
-  K:'X.X/X.X/XX./X../XX./X.X/X.X', L:'X../X../X../X../X../X../XXX',
-  M:'X...X/XX.XX/X.X.X/X.X.X/X...X/X...X/X...X', N:'X..X/XX.X/XX.X/X.XX/X.XX/X..X/X..X',
-  O:'.X./X.X/X.X/X.X/X.X/X.X/.X.', P:'XX./X.X/X.X/XX./X../X../X..',
-  Q:'.XX./X..X/X..X/X..X/X.XX/.XX./...X', R:'XXX./.X.X/.X.X/.XX./.X.X/.X.X/XX.X',
-  S:'.XX/X../X../.X./..X/..X/XX.', T:'XXXXX/..X../..X../..X../..X../..X../.XXX.',
-  U:'X.X/X.X/X.X/X.X/X.X/X.X/.X.', V:'X...X/X...X/X...X/X...X/.X.X./.X.X./..X..',
-  W:'X...X/X...X/X...X/X.X.X/X.X.X/XX.XX/.X.X.', X:'X.X/X.X/X.X/.X./X.X/X.X/X.X',
-  Y:'X...X/.X.X./.X.X./..X../..X../..X../.XXX.', Z:'XXX/..X/..X/.X./X../X../XXX',
-  a:'.../.../.XX/X.X/XXX/X.X/.XX', b:'X../X../XX./X.X/X.X/X.X/XX.',
-  c:'.../.../.XX/X../X../X../.XX', d:'..X/..X/.XX/X.X/X.X/X.X/.XX',
-  e:'.../.../.X./X.X/XXX/X../.XX', f:'.XX/.X./XXX/.X./.X./.X./.X.',
-  g:'.../.../.XX/X.X/X.X/.XX/..X/XX.', h:'X../X../XX./X.X/X.X/X.X/X.X',
-  i:'X/./X/X/X/X/X', j:'.X/../.X/.X/.X/.X/.X/X.', k:'X../X../X.X/XX./X../XX./X.X',
-  l:'X./X./X./X./X./X./.X', m:'...../...../XX.X./X.X.X/X.X.X/X...X/X...X',
-  n:'.../.../XX./X.X/X.X/X.X/X.X', o:'.../.../.X./X.X/X.X/X.X/.X.',
-  p:'.../.../XX./X.X/X.X/XX./X../X..', q:'.../.../.XX/X.X/X.X/.XX/..X/..X',
-  r:'.../.../X.X/XX./X../X../X..', s:'.../.../.XX/X../.X./..X/XX.',
-  t:'.../.X./XXX/.X./.X./.X./..X', u:'.../.../X.X/X.X/X.X/X.X/.XX',
-  v:'.../.../X.X/X.X/X.X/X.X/.X.', w:'...../...../X...X/X...X/X.X.X/X.X.X/.X.X.',
-  x:'.../.../X.X/X.X/.X./X.X/X.X', y:'.../.../X.X/X.X/X.X/.XX/..X/XX.',
-  z:'.../.../XXX/..X/.X./X../XXX', '0':'.X./X.X/X.X/X.X/X.X/X.X/.X.',
-  '1':'.X./XX./.X./.X./.X./.X./XXX', '2':'XX./..X/..X/.X./X../X../XXX',
-  '3':'XX./..X/..X/.X./..X/..X/XX.', '4':'X.X/X.X/X.X/XXX/..X/..X/..X',
-  '5':'XXX/X../X../XX./..X/..X/XX.', '6':'.XX/X../X../XX./X.X/X.X/.X.',
-  '7':'XXX/..X/..X/.X./.X./X../X..', '8':'.X./X.X/X.X/.X./X.X/X.X/.X.',
-  '9':'.X./X.X/X.X/.XX/..X/..X/XX.',
-  '&':'.XX./X..X/X.X./.X../X.X./X..X/.XX.',
-  '.':'././././././X', ',':'../../../../../.X/.X/X.', 
-  "'":'X/X/././././.', ':':'././X/././X/.', '!':'X/X/X/X/X/./X',
-  '?':'XX./..X/..X/.X./.X./.../.X.', '/':'..X/..X/.X./.X./X../X../...',
-  '-':'.../.../.../XXX/.../.../...', '+':'.../.X./.X./XXX/.X./.X./...',
-  '×':'.../.../X.X/.X./X.X/.../...', '<':'.../..X/.X./X../.X./..X/...',
-  '>':'.../X../.X./..X/.X./X../...', ' ':'..'
-};
-const font = Object.fromEntries(Object.entries(glyphs).map(([c,s])=>{
-  const rows=s.split('/'), width=rows[0].length+1, marks=[];
-  rows.forEach((row,y)=>[...row].forEach((a,x)=>{if(a==='X') marks.push([x,y]);}));
-  return [c,{width,marks}];
-}));
-const goldText='#f8e830';
-const textWidth=s=>[...s].reduce((w,c)=>w+(font[c]||font['?']).width,0);
-function lettering(s,x,y,color=goldText,scale=1,edge=ink) {
-  const marks=[];
-  for(const c of s) {
-    const glyph=font[c]||font['?'];
-    for(const [a,b] of glyph.marks) marks.push([x+a*scale,y+b*scale]);
-    x+=glyph.width*scale;
-  }
-  for(const [a,b] of marks) box(a-1,b-1,scale+2,scale+2,edge);
-  for(const [a,b] of marks) box(a,b,scale,scale,color);
-}
-function wrapText(text,maxWidth) {
-  const lines=[];
-  let line='';
-  for(const word of text.split(' ')){
-    const attempt=line?line+' '+word:word;
-    if(line && textWidth(attempt)>maxWidth){lines.push(line);line=word;}
-    else line=attempt;
-  }
-  lines.push(line);
-  return lines;
-}
-function hand(x,y,active,combat) {
-  const p=pts=>pts.map(([a,b])=>[x+a,y+b]);
+import { describeItem, equipmentSlots, itemDef, itemName, items, reagentStock, tavernStock } from '../data/items';
+import { garrick, host, monk } from '../data/npcs';
+import { actTwoTitles, questClue, questTitles } from '../data/quests';
+import { sound, toggleSound } from '../engine/audio';
+import { art, box, buffer, g, ink, line, oval, poly } from '../engine/canvas';
+import { toggleCombat } from '../engine/combat';
+import { dropItem, eraseChronicle, paperdollMember, restoreChronicle, saveChronicle, toggleChronicle, togglePack, toggleSpellbook, topicReply, unequip, useItem } from '../engine/interaction';
+import { learnSpell } from '../engine/magic';
+import { session, setOverlay } from '../engine/session';
+import { playerStats, receiveItem, state } from '../engine/state';
+import { dayPhases, phaseAt } from '../engine/world';
+import { hash, rng } from '../random';
+import type { House, PartyMember, Point } from '../types';
+import { portraits } from './characters';
+import { itemIcon } from './props';
+import { action, lettering, textWidth, wrapText } from './text';
+
+export function hand(x: number,y: number,active: boolean,combat: boolean) {
+  const p=(pts: readonly Point[]): Point[]=>pts.map(([a,b])=>[x+a,y+b]);
   poly(p([[0,0],[3,0],[8,5],[9,3],[11,4],[13,7],[14,7],[18,11],[14,16],[12,15],[9,15],[5,12],[5,10],[7,10],[2,4]]),'#dda87b',ink);
   poly(p([[1,1],[3,1],[9,7],[9,5],[10,5],[14,9],[12,12],[9,12],[6,11],[8,11],[9,10]]),active?'#fff0b9':'#f8d6ad');
   line(x+10,y+8,x+12,y+10,'#a96f52');
@@ -82,14 +30,14 @@ function hand(x,y,active,combat) {
     }
   }
 }
-let gearCacheKey='',gearCache;
-function paperArmor(member){
-  const ranger=member!==player;
+let gearCacheKey='',gearCache: HTMLCanvasElement | undefined;
+function paperArmor(member: PartyMember){
+  const ranger=member!==state.player;
   const {armor,shield,weapon,light}=member.equip, key=ranger+'|'+Object.values(member.equip).join('|');
   if(key===gearCacheKey&&gearCache) return gearCache;
   gearCacheKey=key;
   gearCache=art(86,97,()=>{
-  const layer=(p,c)=>poly(p,c,ink);
+  const layer=(p: readonly Point[],c: string)=>poly(p,c,ink);
   const metal=armor&&armor!=='Leather Jerkin';
   const steel=armor==='Plate Mail'?'#bfcfd6':metal?'#a2adb0':'#796348';
   // Draped wool, with steel plates kept on a separate silhouette.
@@ -102,15 +50,16 @@ function paperArmor(member){
   oval(42,92,25,3,'#623916');
 
   for(const [x,y,sign] of [[33,55,-1],[47,55,1]]){
-    const points=p=>p.map(([dx,dy])=>[x+dx*sign,y+dy]);
+    const points=(p: readonly Point[]): Point[]=>p.map(([dx,dy])=>[x+dx*sign,y+dy]);
+    const highlight=(a: Point,b: Point,color: string)=>line(x+a[0]*sign,y+a[1],x+b[0]*sign,y+b[1],color);
     layer(points([[-7,0],[4,-2],[7,1],[7,13],[5,17],[6,25],[9,31],[10,34],[7,37],[0,36],[-4,33],[-3,29],[-3,21],[-6,17],[-7,11]]),'#647289');
     layer(points([[-6,2],[5,1],[6,10],[4,16],[-4,17],[-6,14]]),'#8c9ba4');
     poly(points([[-4,3],[3,2],[3,8],[1,13],[-3,15],[-4,11]]),'#c1c9c2');
     poly(points([[-4,18],[1,17],[4,18],[2,26],[3,30],[0,31],[-1,28],[-2,22]]),'#a8b6b8');
-    line(...points([[-4,5],[-3,12]]).flat(),'#eee9d2');
-    line(...points([[-1,19],[0,27]]).flat(),'#ece9cf');
-    line(...points([[2,34],[7,34]]).flat(),'#3a4a5d');
-    line(...points([[-3,16],[4,15]]).flat(),'#d9d9c8');
+    highlight([-4,5],[-3,12],'#eee9d2');
+    highlight([-1,19],[0,27],'#ece9cf');
+    highlight([2,34],[7,34],'#3a4a5d');
+    highlight([-3,16],[4,15],'#d9d9c8');
   }
 
   layer([[30,22],[36,20],[47,20],[55,23],[59,29],[55,38],[53,46],[52,52],[54,57],[48,62],[43,59],[38,62],[30,59],[28,54],[30,48],[27,39],[24,31]],'#6a7782');
@@ -161,7 +110,7 @@ function paperArmor(member){
     line(34,16,35,22,'#579060');box(37,21,2,2,'#e8b666');
   }
   if(shield){
-  const shieldShape=[[11,36],[17,32],[24,33],[31,36],[33,42],[31,55],[26,64],[21,68],[15,66],[10,59],[7,49],[7,42]];
+  const shieldShape: Point[]=[[11,36],[17,32],[24,33],[31,36],[33,42],[31,55],[26,64],[21,68],[15,66],[10,59],[7,49],[7,42]];
   layer(shieldShape,'#c4ae75');
   layer([[12,38],[18,35],[24,36],[29,39],[30,44],[29,53],[25,61],[21,65],[16,63],[12,57],[10,48],[10,42]],shield==='Kite Shield'?'#526d86':'#81532e');
   poly([[13,41],[18,37],[23,37],[26,40],[22,44],[21,52],[17,61],[14,56],[11,48]],shield==='Kite Shield'?'#7895a5':'#ad7644');
@@ -171,7 +120,7 @@ function paperArmor(member){
   for(const [x,y] of [[11,40],[26,36],[29,50],[16,62],[13,54]]) box(x,y,1,1,'#f5dea0');
 
   }
-  if(items[weapon]?.ranged){
+  if(itemDef(weapon)?.ranged){
     poly([[60,25],[71,31],[76,40],[76,50],[70,61],[60,69],[63,64],[69,57],[73,49],[73,40],[69,33]],'#aa6638',ink);
     line(60,26,60,67,'#e4d4a2');line(70,33,74,43,'#f5c576');
     line(74,48,71,56,'#e5a65e');
@@ -190,7 +139,7 @@ function paperArmor(member){
   return gearCache;
 }
 const doll=art(92,140,()=>{
-  const outer=[[0,6],[5,1],[86,1],[91,6],[91,133],[85,139],[6,139],[0,133]];
+  const outer: Point[]=[[0,6],[5,1],[86,1],[91,6],[91,133],[85,139],[6,139],[0,133]];
   poly(outer,'#6c3f1b',ink);
   poly([[2,7],[6,3],[86,3],[89,7],[89,132],[85,136],[6,136],[2,132]],'#cc9a43','#442916');
   poly([[5,9],[9,6],[83,6],[86,9],[86,129],[82,133],[9,133],[5,129]],'#a66d2a','#f2c568');
@@ -201,7 +150,7 @@ const doll=art(92,140,()=>{
     box(x,y,1,1,i%3?'#8e5a1e':'#7b491c');
   }
   for(const [x,turn] of [[7,1],[84,-1]]) for(const [y,down] of [[7,1],[130,-1]]){
-    const p=(a,b)=>[x+a*turn,y+b*down];
+    const p=(a: number,b: number): Point=>[x+a*turn,y+b*down];
     for(const [a,b,c,d] of [[0,11,1,4],[1,4,5,1],[5,1,14,1],[2,8,5,5],[5,5,9,5],[9,5,10,7],[10,7,8,8],[3,15,5,12],[5,12,3,10]]){
       line(...p(a,b),...p(c,d),'#d4a046');
     }
@@ -213,7 +162,7 @@ const doll=art(92,140,()=>{
   box(17,115,58,1,'#6f411f'); box(19,116,54,1,'#b78038');
 });
 const hideBag=art(117,125,()=>{
-  const body=[[2,41],[7,27],[20,23],[18,13],[9,8],[8,4],[19,1],[31,5],[41,2],[53,5],[66,1],[82,3],[92,1],[106,5],[109,11],[99,17],[97,23],[109,30],[114,44],[116,91],[113,106],[104,116],[91,120],[71,119],[58,124],[40,121],[21,119],[10,112],[4,101],[1,81]];
+  const body: Point[]=[[2,41],[7,27],[20,23],[18,13],[9,8],[8,4],[19,1],[31,5],[41,2],[53,5],[66,1],[82,3],[92,1],[106,5],[109,11],[99,17],[97,23],[109,30],[114,44],[116,91],[113,106],[104,116],[91,120],[71,119],[58,124],[40,121],[21,119],[10,112],[4,101],[1,81]];
   poly(body,'#804725',ink);
   poly([[6,43],[13,29],[24,24],[39,25],[52,27],[74,23],[92,24],[105,34],[111,49],[112,95],[104,111],[91,115],[72,115],[57,120],[40,117],[22,115],[12,107],[8,95],[5,79]],'#a76536','#b9854d');
   poly([[12,45],[21,31],[38,31],[54,35],[76,29],[94,31],[104,45],[106,90],[98,104],[87,108],[72,105],[56,111],[39,109],[22,107],[15,100],[12,87]],'#4b2a1b','#48271b');
@@ -234,18 +183,9 @@ const hideBag=art(117,125,()=>{
   poly([[25,24],[21,22],[18,25],[22,29],[29,27],[30,24],[25,24]],'#c29054','#392016');
   poly([[90,22],[95,20],[99,23],[97,27],[92,28],[87,25]],'#c29054','#392016');
 });
-let controls=[];
-function action(label,x,y,run,color=goldText) {
-  const width=textWidth(label);
-  const hot=mouse.x>=x-2&&mouse.x<=x+width+2&&mouse.y>=y-3&&mouse.y<y+10;
-  lettering(label,x,y,hot?'#fff6b5':color);
-  const control={x:x-2,y:y-3,w:width+4,h:13,run};
-  controls.push(control);
-  return control;
-}
-
-function dialogue(active) {
-  const {o,msg}=speech;
+export function dialogue(active: House | undefined) {
+  if(!session.speech) return;
+  const {o,msg}=session.speech;
   const x=10,y=active?buffer.height-79:9, tx=x+68;
   const width=Math.min(278,buffer.width-tx-14), right=tx+width+5;
   const lines=wrapText(msg,width-12);
@@ -262,20 +202,19 @@ function dialogue(active) {
   for(const key of [...topics,'bye']){
     const label='+'+key;
     action(label,xx,y+54,()=>{
-      if(key==='bye'){speech=null;return;}
-      const topic=o.topics[key];
-      const reply=typeof topic==='function'?topic():topic;
-      if(speech) speech.msg=reply;
+      if(key==='bye'){session.speech=null;return;}
+      const reply=topicReply(o,key);
+      if(session.speech&&reply!==undefined) session.speech.msg=reply;
     });
     xx+=textWidth(label)+10;
   }
-  controls.push({x,y,w:right-x,h:70,run:()=>{}});
+  session.controls.push({x,y,w:right-x,h:70,run:()=>{}});
 }
 
-const uiGold='#ffde81', uiCream='#f1d6a1';
+export const uiGold='#ffde81', uiCream='#f1d6a1';
 
-function panel(x,y,w,h){
-  const shape=(n)=>[[x+n,y+7+n],[x+7+n,y+n],[x+w-8-n,y+n],
+function panel(x: number,y: number,w: number,h: number){
+  const shape=(n: number): Point[]=>[[x+n,y+7+n],[x+7+n,y+n],[x+w-8-n,y+n],
     [x+w-1-n,y+7+n],[x+w-1-n,y+h-8-n],[x+w-8-n,y+h-1-n],
     [x+7+n,y+h-1-n],[x+n,y+h-8-n]];
   poly(shape(0),'#69411f',ink);
@@ -291,40 +230,40 @@ function panel(x,y,w,h){
     box(cx+dx*4,cy+dy*4,2,2,'#f3cb7c');
   }
 }
-function rule(x,y,w){
+function rule(x: number,y: number,w: number){
   box(x,y,w,1,'#9c733d');
   box(x+Math.floor(w/2)-2,y-1,5,3,'#a47846');
   box(x+Math.floor(w/2),y,1,1,'#f5d58b');
 }
-function centered(label,x,y,w,color=uiGold,edge=ink){
+export function centered(label: string,x: number,y: number,w: number,color=uiGold,edge=ink){
   lettering(label,x+Math.floor((w-textWidth(label))/2),y,color,1,edge);
 }
 
-function inventory() {
+export function inventory() {
   const x=buffer.width-221,y=17,bx=x+98,by=y+18;
   const member=paperdollMember();
   g.drawImage(doll,x,y);
   g.drawImage(paperArmor(member),x+3,y+19);
   if(state.companion){
-    for(const [id,label,xx,w] of [['wayfarer','Wayfarer',x+1,49],['sera','Sera',x+52,39]]){
-      const active=(member===player)===(id==='wayfarer');
+    for(const [id,label,xx,w] of [['wayfarer','Wayfarer',x+1,49],['sera','Sera',x+52,39]] as const){
+      const active=(member===state.player)===(id==='wayfarer');
       const top=y-14;
       poly([[xx,top+4],[xx+4,top],[xx+w-5,top],[xx+w-1,top+4],
         [xx+w-1,y],[xx,y]],active?'#7c5029':'#443326',ink);
       box(xx+4,top+1,w-9,1,active?'#e6b966':'#9c7b4d');
       action(label,xx+Math.floor((w-textWidth(label))/2),y-10,()=>{
-        packMember=id;inventoryMessage='';
+        session.packMember=id;session.inventoryMessage='';
       },active?uiGold:uiCream);
     }
   }
   g.drawImage(hideBag,bx,by);
-  centered(member===player?'Wayfarer':'Sera the Ranger',x,y+11,92);
+  centered(member===state.player?'Wayfarer':'Sera the Ranger',x,y+11,92);
   const {atk,def}=playerStats(member);
   lettering('HP '+member.hp+'/'+member.maxHp,x+9,y+121,uiCream);
-  if(member===player) lettering('MP '+player.mp+'/'+player.maxMp,x+48,y+121,'#a9e5df');
+  if(member===state.player) lettering('MP '+state.player.mp+'/'+state.player.maxMp,x+48,y+121,'#a9e5df');
   panel(x,y+135,92,93);
   lettering('LVL '+member.level,x+10,y+145,uiCream);
-  lettering('GOLD '+player.gold,x+45,y+145,uiCream);
+  lettering('GOLD '+state.player.gold,x+45,y+145,uiCream);
   lettering('ATK '+atk,x+10,y+156,uiCream);
   lettering('DEF '+def,x+52,y+156,uiCream);
   rule(x+10,y+166,72);
@@ -334,52 +273,52 @@ function inventory() {
     else lettering('-',xx+2,yy,uiCream);
     action({weapon:'W',shield:'S',armor:'A',light:'L'}[slot],xx+15,yy,()=>{
       if(id) unequip(slot);
-      else inventoryMessage='Empty '+slot+' slot.';
+      else session.inventoryMessage='Empty '+slot+' slot.';
     },uiCream);
   }
   clockEmblem(x+10,y+196);
-  action('C',x+75,y+197,toggleCombat,player.combatMode?'#ff9676':uiGold);
+  action('C',x+75,y+197,toggleCombat,state.player.combatMode?'#ff9676':uiGold);
   action('J Chronicle',x+9,y+211,toggleChronicle,uiGold);
   action('M Spells',x+53,y+211,toggleSpellbook,uiGold);
 
   centered('Leather Backpack',bx,by+11,117);
   action('×',bx+105,by+31,togglePack);
   itemIcon('Arrows',bx+25,by+38,false);
-  lettering('Arrows '+player.arrows,bx+36,by+31,uiCream);
-  const page=Math.floor(Math.max(0,selected<0?bag.length-1:selected)/12);
-  bag.forEach((item,i)=>{
+  lettering('Arrows '+state.player.arrows,bx+36,by+31,uiCream);
+  const page=Math.floor(Math.max(0,session.selected<0?state.bag.length-1:session.selected)/12);
+  state.bag.forEach((item,i)=>{
     const slot=i-page*12;
     if(slot<0||slot>=12) return;
     const cx=bx+24+(slot%4)*22,cy=by+50+Math.floor(slot/4)*17;
-    if(selected===i) oval(cx,cy-3,9,6,'#b68142');
-    if(!drag?.moved||drag.index!==i) itemIcon(item,cx,cy,false);
-    controls.push({x:cx-9,y:cy-13,w:18,h:16,itemIndex:i,run:()=>{
-      selected=i;inventoryMessage=itemName(item)+' / '+describeItem(item);
+    if(session.selected===i) oval(cx,cy-3,9,6,'#b68142');
+    if(!session.drag?.moved||session.drag.index!==i) itemIcon(item,cx,cy,false);
+    session.controls.push({x:cx-9,y:cy-13,w:18,h:16,itemIndex:i,run:()=>{
+      session.selected=i;session.inventoryMessage=itemName(item)+' / '+describeItem(item);
     }});
   });
-  const selectPage=i=>{selected=i;inventoryMessage=itemName(bag[i])+' / '+describeItem(bag[i]);};
+  const selectPage=(i: number)=>{session.selected=i;session.inventoryMessage=itemName(state.bag[i])+' / '+describeItem(state.bag[i]);};
   if(page>0) action('<',bx+12,by+89,()=>selectPage((page-1)*12));
-  if((page+1)*12<bag.length) action('>',bx+99,by+89,()=>selectPage((page+1)*12));
-  if(selected>=0){
-    const item=items[bag[selected]];
+  if((page+1)*12<state.bag.length) action('>',bx+99,by+89,()=>selectPage((page+1)*12));
+  if(session.selected>=0){
+    const item=items[state.bag[session.selected]];
     if(item.slot||item.heal||item.mana||item.spell!==undefined) action(item.slot?'Equip':'Use',bx+24,by+98,useItem).use=true;
     action('Drop',bx+70,by+98,dropItem).drop=true;
   }
-  if(inventoryMessage){
-    const lines=wrapText(inventoryMessage,96);
+  if(session.inventoryMessage){
+    const lines=wrapText(session.inventoryMessage,96);
     panel(bx,by+122,117,Math.max(31,lines.length*10+18));
     lines.forEach((s,i)=>lettering(s,bx+11,by+132+i*10,uiCream));
   }
-  controls.push({x,y,w:92,h:228,run:()=>{}},{x:bx,y:by,w:117,h:125,run:()=>{}});
-  if(drag?.moved) itemIcon(bag[drag.index],mouse.x-3,mouse.y+3);
+  session.controls.push({x,y,w:92,h:228,run:()=>{}},{x:bx,y:by,w:117,h:125,run:()=>{}});
+  if(session.drag?.moved) itemIcon(state.bag[session.drag.index],session.mouse.x-3,session.mouse.y+3);
 }
 
-function chronicle(){
+export function chronicle(){
   const x=49,y=24,w=302,h=203, tx=x+17;
   panel(x,y,w,h);
   centered('Chronicle',x,y+12,w);
-  action('Act I',tx+82,y+24,()=>{chronicleAct=1;},chronicleAct===1?uiGold:uiCream);
-  action('Act II',tx+138,y+24,()=>{chronicleAct=2;},chronicleAct===2?uiGold:uiCream);
+  action('Act I',tx+82,y+24,()=>{session.chronicleAct=1;},session.chronicleAct===1?uiGold:uiCream);
+  action('Act II',tx+138,y+24,()=>{session.chronicleAct=2;},session.chronicleAct===2?uiGold:uiCream);
   action('×',x+w-20,y+12,toggleChronicle);
   clockEmblem(tx,y+11);
   action(state.muted?'Sound Off':'Sound On',x+w-68,y+24,toggleSound);
@@ -390,33 +329,35 @@ function chronicle(){
   for(let j=paperTop+3;j<paperBottom-2;j++) for(let i=x+14+hash(j,4)%9;i<x+w-14;i+=9)
     box(i,j,1,1,hash(i,j)%3?'#c39d66':'#aa814e');
   let yy=y+47;
-  if(chronicleAct===2&&state.quests.briarwood_road==='hidden'){
+  if(session.chronicleAct===2&&state.quests.briarwood_road==='hidden'){
     lettering('Ask Warden Vale to open the east road.',tx,yy,'#522718',1,'#d3ad76');
   }
-  for(const [id,title] of Object.entries(chronicleAct===1?questTitles:actTwoTitles)){
+  for(const [id,title] of session.chronicleAct===1?questTitles:actTwoTitles){
     const status=state.quests[id];
     if(status==='hidden') continue;
     const scriptEdge='#d3ad76';
     lettering(title,tx,yy,'#522718',1,scriptEdge);
     const label=status==='complete'?'Completed':'Active';
     lettering(label,x+w-17-textWidth(label),yy,status==='complete'?'#294b2b':'#64391d',1,scriptEdge);
-    const lines=wrapText(questClue(id),w-36);
+    const lines=wrapText(questClue(id,state),w-36);
     lines.forEach((s,i)=>lettering(s,tx,yy+11+i*10,'#36241b',1,scriptEdge));
     yy+=15+lines.length*10;
   }
   rule(tx,y+142,w-34);
   lettering('WASD / Click   Walk        C / Space   Fight',tx,y+150,uiCream);
   lettering('M  Spells    1-6  Cast    L  Cycle Day    U  Sound',tx,y+161,uiCream);
-  action('Save / F5',tx,y+181,saveGame);
-  action('Load / F9',tx+85,y+181,loadGame);
-  if(resetPending){
-    action('Erase save',tx+167,y+181,resetGame,'#ffc18a');
-    action('Cancel',tx+236,y+181,()=>{resetPending=false;});
-  }else action('Reset',tx+167,y+181,()=>{resetPending=true;},'#ffc18a');
+  action('Save / F5',tx,y+181,saveChronicle);
+  action('Load / F9',tx+85,y+181,restoreChronicle);
+  if(session.resetPending){
+    action('Erase save',tx+167,y+181,eraseChronicle,'#ffc18a');
+    action('Cancel',tx+236,y+181,()=>{session.resetPending=false;});
+  }else action('Reset',tx+167,y+181,()=>{session.resetPending=true;},'#ffc18a');
 }
 
-function tavernTrade(){
+export function tavernTrade(){
   const x=204,y=25,w=186,h=201, tx=x+15;
+  const trader=session.trader;
+  if(!trader) return;
   const tavern=trader===host;
   if(trader.stock) g.drawImage(portraits[trader.role],12,168);
   panel(x,y,w,h);
@@ -424,40 +365,60 @@ function tavernTrade(){
   centered(trader.name,x,y+24,w,uiCream);
   action('×',x+w-18,y+11,()=>setOverlay(null));
   rule(tx,y+37,w-30);
-  action('Buy',tx,y+45,()=>{tradeMode='buy';tradePage=0;inventoryMessage='';},tradeMode==='buy'?uiGold:uiCream);
-  if(tavern) action('Sell',tx+25,y+45,()=>{tradeMode='sell';tradePage=0;inventoryMessage='';},tradeMode==='sell'?uiGold:uiCream);
-  const money='GOLD '+player.gold;
+  action('Buy',tx,y+45,()=>{session.tradeMode='buy';session.tradePage=0;session.inventoryMessage='';},session.tradeMode==='buy'?uiGold:uiCream);
+  if(tavern) action('Sell',tx+25,y+45,()=>{session.tradeMode='sell';session.tradePage=0;session.inventoryMessage='';},session.tradeMode==='sell'?uiGold:uiCream);
+  const money='GOLD '+state.player.gold;
   lettering(money,x+w-15-textWidth(money),y+45,uiGold);
-  const stock=tradeMode==='buy'?(trader.stock||(tavern?tavernStock:reagentStock)).filter(id=>!state.unlockedSpells.includes(items[id].spell)).map(id=>({id,price:items[id].buy}))
-    : [...new Set(bag.filter(id=>items[id].sell))].map(id=>({id,price:items[id].sell}));
+  const buying=session.tradeMode==='buy';
+  const stock=(buying?trader.stock||(tavern?tavernStock:reagentStock):[...new Set(state.bag)]).flatMap(id=>{
+    const {spell,buy,sell}=items[id];
+    const price=buying?buy:sell;
+    return price&&(!buying||spell===undefined||!state.unlockedSpells.includes(spell))?[{id,price}]:[];
+  });
   if(!stock.length) centered('No spare goods to sell.',x,y+79,w,uiCream);
   const pages=Math.max(1,Math.ceil(stock.length/6));
-  tradePage=Math.min(tradePage,pages-1);
-  stock.slice(tradePage*6,tradePage*6+6).forEach(({id,price},i)=>{
-    const yy=y+63+i*17,buying=tradeMode==='buy';
+  session.tradePage=Math.min(session.tradePage,pages-1);
+  stock.slice(session.tradePage*6,session.tradePage*6+6).forEach(({id,price},i)=>{
+    const yy=y+63+i*17;
     box(tx-2,yy-5,w-26,17,i%2?'#52402e':'#46372b');
     itemIcon(id,tx+9,yy+6,false);
-    const quantity=buying?'':' x'+bag.filter(item=>item===id).length;
+    const quantity=buying?'':' x'+state.bag.filter(item=>item===id).length;
     lettering(itemName(id)+quantity,tx+23,yy,uiCream);
     action(price+'g',x+w-36,yy,()=>{
       if(buying){
-        if(player.gold<price){inventoryMessage='You need more gold.';return;}
-        player.gold-=price;
-        if(items[id].spell!==undefined){learnSpell(items[id].spell);return;}
+        if(state.player.gold<price){session.inventoryMessage='You need more gold.';return;}
+        state.player.gold-=price;
+        const spell=items[id].spell;
+        if(spell!==undefined){learnSpell(spell);return;}
         receiveItem(id);
       }else{
-        const pos=bag.indexOf(id);
+        const pos=state.bag.indexOf(id);
         if(pos<0) return;
-        bag.splice(pos,1);player.gold+=price;
+        state.bag.splice(pos,1);state.player.gold+=price;
       }
       sound('coin');
-      inventoryMessage=(buying?'Bought ':'Sold ')+itemName(id)+'.';
+      session.inventoryMessage=(buying?'Bought ':'Sold ')+itemName(id)+'.';
     });
   });
-  if(tradePage>0) action('<',tx,y+165,()=>tradePage--);
-  if(tradePage+1<pages) action('>',x+w-20,y+165,()=>tradePage++);
-  if(pages>1) centered((tradePage+1)+' / '+pages,x,y+165,w,uiCream);
+  if(session.tradePage>0) action('<',tx,y+165,()=>session.tradePage--);
+  if(session.tradePage+1<pages) action('>',x+w-20,y+165,()=>session.tradePage++);
+  if(pages>1) centered((session.tradePage+1)+' / '+pages,x,y+165,w,uiCream);
   rule(tx,y+179,w-30);
-  const message=wrapText(inventoryMessage||'Choose a price to trade.',w-24);
+  const message=wrapText(session.inventoryMessage||'Choose a price to trade.',w-24);
   message.forEach((line,i)=>centered(line,x,y+183+i*8,w,uiCream));
 }
+
+function clockEmblem(x: number,y: number){
+  const phase=phaseAt(state.time), moon=phase===3;
+  oval(x+5,y+4,6,6,ink);oval(x+5,y+4,5,5,'#986d38');oval(x+5,y+4,4,4,'#443345');
+  if(moon){
+    oval(x+5,y+4,3,3,'#bddbe4');oval(x+7,y+2,2,2,'#443345');
+  }else{
+    const color=phase===1?'#ffe5a4':'#ffb46b';
+    oval(x+5,y+4,2,2,color);
+    for(const [dx,dy] of [[-3,0],[3,0],[0,-3],[0,3]]) box(x+5+dx,y+4+dy,1,1,color);
+  }
+  const minute=Math.floor(state.time*60), two=(n: number)=>String(n).padStart(2,'0');
+  lettering(dayPhases[phase].name+' '+two(Math.floor(minute/60))+':'+two(minute%60),x+14,y+1,uiCream);
+}
+
