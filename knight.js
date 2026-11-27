@@ -49,7 +49,14 @@ function person(x,y,o,showcase=false) {
   }
   P([[2,-19],[5,-19],[7,-16],[8,-13],[7,-11],[5,-12],[5,-15]],armored?'#8998a7':cloth);
   D(5,-18,armored?'#f1e5ce':glint); D(7,-12,'#dc9f69'); D(6,-12,'#f5bf83');
-  if(role==='hero'&&o.equip?.weapon){
+  if(role==='hero'&&o.equip?.weapon==='Shortbow'){
+    const reach=o.combatMode?13:8;
+    P([[reach-2,-23],[reach+4,-20],[reach+7,-14],[reach+6,-8],[reach,-3],
+      [reach+3,-9],[reach+5,-14],[reach+3,-18]],'#a76b3d');
+    L(reach-2,-22,reach,-4,'#dec99c');
+    L(reach+2,-20,reach+5,-16,'#f5c17c');
+    D(reach+5,-13,'#f1b96e');
+  }else if(role==='hero'&&o.equip?.weapon){
     const blade=o.equip.weapon==='Blessed Blade'?'#e6bd6a':o.equip.weapon==='Steel Sword'?'#c5dadd':'#82a7c6';
     if(o.combatMode){
       P([[6,-13],[13,-13],[21,-17],[20,-14],[14,-10],[6,-10]],blade);

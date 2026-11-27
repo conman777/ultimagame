@@ -11,18 +11,20 @@ const encounters = [
   ['bone-warden','warden',[[304,62],[322,59],[317,71],[293,68]]]
 ];
 let enemies=[], engagement=null, effects=[], slash=null;
+let projectiles=[], sparks=[];
 let playTime=0,strikeAt=0,swings=0,repathAt=0;
 const meleeReach=18;
 function resetCombat() {
   engagement=null; effects=[]; slash=null; strikeAt=0; swings=0; repathAt=0;
+  projectiles=[];sparks=[];
   enemies=encounters.filter(([id])=>!state.flags.defeated[id]).map(([id,kind,patrol])=>({
     k:'enemy',id,kind,patrol,...bestiary[kind],maxHp:bestiary[kind].hp,
     x:patrol[0][0],y:patrol[0][1],dir:2,walk:0,waypoint:1,hit:0,wind:0,ready:0,impact:0,
     pick:kind==='rat'?[-13,-12,27,15]:kind==='guard'?[-16,-29,34,33]:[-19,-36,39,40]
   }));
 }
-function floatText(msg,x,y,color=goldText) {
-  effects.push({msg,x,y,color,start:clock});
+function floatText(msg,x,y,color=goldText,edge=ink) {
+  effects.push({msg,x,y,color,edge,start:clock});
 }
 function moveEnemy(o,x,y,step) {
   const dx=x-o.x,dy=y-o.y,distance=Math.hypot(dx,dy);
@@ -45,6 +47,16 @@ function toggleCombat() {
 }
 function strike(target) {
   if(state.zone!=='crypt'||!player.combatMode||overlay||playTime<strikeAt) return;
+  if(items[player.equip.weapon]?.ranged){
+    strikeAt=playTime+560;
+    if(!player.arrows){toast('Out of arrows.',player);return;}
+    const [x,y]=aim(target);
+    if(launch('arrow',x,y,playerStats().atk)){
+      player.arrows--;
+      sound('bow');
+    }
+    return;
+  }
   const distance=o=>Math.hypot(player.x-o.x,player.y-o.y);
   const hittable=o=>o.hp>0&&distance(o)<=meleeReach&&!blocked((player.x+o.x)/2,(player.y+o.y)/2);
   const enemy=target ? (hittable(target)?target:null)
@@ -53,12 +65,17 @@ function strike(target) {
   const dy=enemy?enemy.y-player.y:player.dir===1?-1:player.dir===0?1:0;
   setDirection(player,dx,dy);
   slash={x:player.x-3,y:player.y-11,angle:Math.atan2(dy,dx),start:clock};
+  sound('sword');
   strikeAt=playTime+410;
   if(!enemy||++swings%7===0){
     floatText('MISS',enemy?.x??player.x,(enemy?.y??player.y)-19,'#e2d1a7');
+    sound('miss');
     return;
   }
-  const damage=playerStats().atk;
+  damageEnemy(enemy,playerStats().atk);
+}
+function damageEnemy(enemy,damage){
+  sound('hit');
   enemy.hp=Math.max(0,enemy.hp-damage);
   enemy.hit=clock+150;
   floatText('-'+damage,enemy.x,enemy.y-(enemy.kind==='rat'?23:enemy.kind==='warden'?51:46),'#fff2ba');
@@ -68,6 +85,88 @@ function strike(target) {
   addDrop('Gold',enemy.x,enemy.y,{gold:enemy.gold});
   if(enemy.drop) addDrop(enemy.drop,enemy.x+9,enemy.y);
   gainXP(enemy.xp);
+}
+function aim(target=null,usePointer=true){
+  const wx=mouse.x+cameraX,wy=mouse.y+cameraY;
+  const hovered=usePointer&&mouse.shown&&hitting(wx,wy);
+  const nearest=state.zone==='crypt'&&enemies.filter(o=>o.hp&&clearShot(o))
+    .sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];
+  const foe=target||(hovered?.k==='enemy'?hovered:nearest);
+  if(foe) return [foe.x,foe.y];
+  if(usePointer&&mouse.shown&&Math.hypot(wx-player.x,wy-player.y)>3) return [wx,wy];
+  const [dx,dy]=[[0,1],[0,-1],[1,0],[-1,0]][player.dir];
+  return [player.x+dx*100,player.y+dy*100];
+}
+function clearShot(o){
+  const dx=o.x-player.x,dy=o.y-player.y,steps=Math.ceil(Math.hypot(dx,dy)/4);
+  if(steps>45) return false;
+  for(let i=1;i<steps;i++) if(blocked(player.x+dx*i/steps,player.y+dy*i/steps)) return false;
+  return true;
+}
+function launch(kind,x,y,damage){
+  const dx=x-player.x,dy=y-player.y,distance=Math.hypot(dx,dy);
+  if(distance<.1) return false;
+  setDirection(player,dx,dy);
+  projectiles.push({kind,x:player.x,y:player.y,dx:dx/distance,dy:dy/distance,damage,
+    remaining:kind==='fire'?180:155});
+  return true;
+}
+function updateProjectiles(dt){
+  projectiles=projectiles.filter(p=>{
+    const fire=p.kind==='fire', travel=Math.min(p.remaining,dt*(fire?126:207));
+    const steps=Math.ceil(travel/2);
+    for(let i=0;i<steps;i++){
+      p.x+=p.dx*travel/steps;
+      p.y+=p.dy*travel/steps;
+      const wall=blocked(p.x,p.y);
+      const foe=!wall&&state.zone==='crypt'&&enemies.find(o=>o.hp&&Math.hypot(o.x-p.x,o.y-p.y)<(fire?9:7));
+      if(wall||foe){
+        if(foe) damageEnemy(foe,p.damage);
+        burst(p.x,p.y-(fire?10:5),fire?'fire':'gold',fire?23:6);
+        if(fire) sound('burst');
+        else if(!foe) sound('miss');
+        return false;
+      }
+    }
+    p.remaining-=travel;
+    if(p.remaining>0) return true;
+    if(fire){burst(p.x,p.y-10,'fire',16);sound('burst');}
+    else sound('miss');
+    return false;
+  });
+}
+function burst(x,y,kind,count=16){
+  for(let i=0;i<count;i++){
+    const angle=i*2.399, speed=9+(hash(i,Math.round(x))%31);
+    const rising=kind!=='fire';
+    sparks.push({x,y,kind,start:clock,life:350+(i*47)%430,
+      vx:Math.cos(angle)*speed*(rising?.57:1),vy:Math.sin(angle)*speed-(rising?30:5),i});
+  }
+}
+function drawProjectiles(){
+  for(const p of projectiles){
+    const x=p.x-cameraX,y=p.y-cameraY-(p.kind==='fire'?10:5);
+    const tail=(d,color)=>line(x-p.dx*d,y-p.dy*d,x,y,color);
+    if(p.kind==='fire'){
+      for(let i=6;i>=1;i--){
+        const d=i*3, r=i<3?2:1;
+        box(x-p.dx*d+Math.sin(clock/45+i)*i*.43-r,y-p.dy*d+Math.cos(clock/42+i)*i*.48-r,r*2,r*2,
+          ['#ffb144','#ed5b29','#aa432b'][Math.floor((i-1)/2)]);
+      }
+      oval(x,y,6,5,ink);oval(x,y,5,4,'#df4921');oval(x,y,3,3,'#ff9c2e');oval(x,y,2,2,'#fff4a6');
+    }else{
+      tail(19,'#5d4936');tail(12,ink);tail(10,'#d6b27a');
+      box(x-1,y-1,3,3,ink);box(x,y,1,1,'#f9ecd1');
+    }
+  }
+  sparks=sparks.filter(p=>clock-p.start<p.life);
+  for(const p of sparks){
+    const age=(clock-p.start)/1000, x=p.x+p.vx*age-cameraX, y=p.y+p.vy*age+20*age*age-cameraY;
+    const color=(p.kind==='fire'?['#fff0a2','#fd872d','#e14927']:
+      p.kind==='arcane'?['#ffe38c','#a0f3e7','#4db3ac']:['#fff4c1','#ffdc76','#c9873f'])[p.i%3];
+    box(x,y,p.i%5===0&&age<.32?2:1,1,color);
+    if(p.i%5===0&&age<.24) box(x+1,y-1,1,3,color);
+  }
 }
 function updateCombat(dt) {
   if(overlay||state.zone!=='crypt') return;
@@ -93,9 +192,10 @@ function updateCombat(dt) {
       if(distance<=o.reach+2&&!separated){
         const damage=Math.max(1,o.atk-playerStats().def);
         player.hp=Math.max(0,player.hp-damage);
+        sound('hit');
         floatText('-'+damage,player.x,player.y-30,'#ff8572');
         if(!player.hp){rescue();return;}
-      }else floatText('MISS',player.x,player.y-28,'#e2d1a7');
+      }else {floatText('MISS',player.x,player.y-28,'#e2d1a7');sound('miss');}
       continue;
     }
     const [ox,oy]=o.patrol[0];
@@ -186,5 +286,5 @@ function drawCombatEffects() {
   }
   effects=effects.filter(e=>clock-e.start<1050);
   for(const e of effects) lettering(e.msg,Math.round(e.x-cameraX-textWidth(e.msg)/2),
-    Math.round(e.y-cameraY-(clock-e.start)/62),e.color);
+    Math.round(e.y-cameraY-(clock-e.start)/62),e.color,1,e.edge);
 }

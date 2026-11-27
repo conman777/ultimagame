@@ -161,7 +161,11 @@ function paperArmor(){
   for(const [x,y] of [[11,40],[26,36],[29,50],[16,62],[13,54]]) box(x,y,1,1,'#f5dea0');
 
   }
-  if(weapon){
+  if(weapon==='Shortbow'){
+    poly([[60,25],[71,31],[76,40],[76,50],[70,61],[60,69],[63,64],[69,57],[73,49],[73,40],[69,33]],'#aa6638',ink);
+    line(60,26,60,67,'#e4d4a2');line(70,33,74,43,'#f5c576');
+    line(74,48,71,56,'#e5a65e');
+  }else if(weapon){
   layer([[66,45],[71,39],[79,24],[82,17],[83,19],[82,29],[76,41],[71,48],[68,50]],weapon==='Blessed Blade'?'#e1b55d':weapon==='Steel Sword'?'#b3cbd4':'#829ab1');
   line(70,44,81,23,'#f8eed1');line(72,44,78,34,'#bbcbd0');
   layer([[64,42],[67,43],[75,49],[75,51],[73,52],[64,46],[62,45]],'#c99c54');
@@ -280,8 +284,8 @@ function rule(x,y,w){
   box(x+Math.floor(w/2)-2,y-1,5,3,'#a47846');
   box(x+Math.floor(w/2),y,1,1,'#f5d58b');
 }
-function centered(label,x,y,w,color=uiGold){
-  lettering(label,x+Math.floor((w-textWidth(label))/2),y,color);
+function centered(label,x,y,w,color=uiGold,edge=ink){
+  lettering(label,x+Math.floor((w-textWidth(label))/2),y,color,1,edge);
 }
 
 function inventory() {
@@ -291,15 +295,16 @@ function inventory() {
   g.drawImage(hideBag,bx,by);
   centered('Wayfarer',x,y+11,92);
   const {atk,def}=playerStats();
-  lettering('LVL '+player.level,x+11,y+121,uiCream);
-  lettering('HP '+player.hp+'/'+player.maxHp,x+46,y+121,uiCream);
-  panel(x,y+137,92,84);
-  lettering('ATK '+atk,x+11,y+147,uiCream);
-  lettering('DEF '+def,x+49,y+147,uiCream);
-  centered('GOLD '+player.gold,x,y+158,92);
-  rule(x+10,y+168,72);
+  lettering('HP '+player.hp+'/'+player.maxHp,x+9,y+121,uiCream);
+  lettering('MP '+player.mp+'/'+player.maxMp,x+48,y+121,'#a9e5df');
+  panel(x,y+135,92,93);
+  lettering('LVL '+player.level,x+10,y+145,uiCream);
+  lettering('GOLD '+player.gold,x+45,y+145,uiCream);
+  lettering('ATK '+atk,x+10,y+156,uiCream);
+  lettering('DEF '+def,x+52,y+156,uiCream);
+  rule(x+10,y+166,72);
   for(const [i,slot] of equipmentSlots.entries()){
-    const id=player.equip[slot], yy=y+174+Math.floor(i/2)*14,xx=x+15+(i%2)*36;
+    const id=player.equip[slot], yy=y+171+Math.floor(i/2)*13,xx=x+15+(i%2)*36;
     if(id) itemIcon(id,xx+4,yy+7,false);
     else lettering('-',xx+2,yy,uiCream);
     action({weapon:'W',shield:'S',armor:'A',light:'L'}[slot],xx+15,yy,()=>{
@@ -307,11 +312,15 @@ function inventory() {
       else inventoryMessage='Empty '+slot+' slot.';
     },uiCream);
   }
-  action('J Chronicle',x+7,y+204,toggleChronicle,uiGold);
-  action('C Combat',x+53,y+204,toggleCombat,player.combatMode?'#ff9676':uiGold);
+  clockEmblem(x+10,y+196);
+  action('C',x+75,y+197,toggleCombat,player.combatMode?'#ff9676':uiGold);
+  action('J Chronicle',x+9,y+211,toggleChronicle,uiGold);
+  action('M Spells',x+53,y+211,toggleSpellbook,uiGold);
 
   centered('Leather Backpack',bx,by+11,117);
   action('×',bx+105,by+31,togglePack);
+  itemIcon('Arrows',bx+25,by+38,false);
+  lettering('Arrows '+player.arrows,bx+36,by+31,uiCream);
   const page=Math.floor(Math.max(0,selected<0?bag.length-1:selected)/12);
   bag.forEach((item,i)=>{
     const slot=i-page*12;
@@ -336,7 +345,7 @@ function inventory() {
     panel(bx,by+122,117,Math.max(31,lines.length*10+18));
     lines.forEach((s,i)=>lettering(s,bx+11,by+132+i*10,uiCream));
   }
-  controls.push({x,y,w:92,h:221,run:()=>{}},{x:bx,y:by,w:117,h:125,run:()=>{}});
+  controls.push({x,y,w:92,h:228,run:()=>{}},{x:bx,y:by,w:117,h:125,run:()=>{}});
   if(drag?.moved) itemIcon(bag[drag.index],mouse.x-3,mouse.y+3);
 }
 
@@ -346,6 +355,8 @@ function chronicle(){
   centered('Chronicle',x,y+12,w);
   centered('Act I / The Bell & The Crypt',x,y+24,w,uiCream);
   action('×',x+w-20,y+12,toggleChronicle);
+  clockEmblem(tx,y+11);
+  action(state.muted?'Sound Off':'Sound On',x+w-68,y+24,toggleSound);
   rule(tx,y+36,w-34);
   const paperTop=y+41, paperBottom=y+137;
   poly([[x+14,paperTop],[x+w-15,paperTop],[x+w-11,paperTop+4],[x+w-11,paperBottom-5],
@@ -366,7 +377,7 @@ function chronicle(){
   }
   rule(tx,y+142,w-34);
   lettering('WASD / Click   Walk        C / Space   Fight',tx,y+150,uiCream);
-  lettering('B  Gear    J  Chronicle    L  Day / Night',tx,y+161,uiCream);
+  lettering('M  Spells    1-4  Cast    L  Cycle Day    U  Sound',tx,y+161,uiCream);
   action('Save / F5',tx,y+181,saveGame);
   action('Load / F9',tx+85,y+181,loadGame);
   if(resetPending){
@@ -376,23 +387,24 @@ function chronicle(){
 }
 
 function tavernTrade(){
-  const x=204,y=31,w=186,h=181, tx=x+15;
+  const x=204,y=25,w=186,h=201, tx=x+15;
+  const tavern=trader===host;
   panel(x,y,w,h);
-  centered('Tavern Trade',x,y+12,w);
-  centered('Mara the Innkeeper',x,y+24,w,uiCream);
+  centered(tavern?'Tavern Trade':'Herb Trade',x,y+12,w);
+  centered(trader.name,x,y+24,w,uiCream);
   action('×',x+w-18,y+11,()=>setOverlay(null));
   rule(tx,y+37,w-30);
   action('Buy',tx,y+45,()=>{tradeMode='buy';tradePage=0;inventoryMessage='';},tradeMode==='buy'?uiGold:uiCream);
-  action('Sell',tx+25,y+45,()=>{tradeMode='sell';tradePage=0;inventoryMessage='';},tradeMode==='sell'?uiGold:uiCream);
+  if(tavern) action('Sell',tx+25,y+45,()=>{tradeMode='sell';tradePage=0;inventoryMessage='';},tradeMode==='sell'?uiGold:uiCream);
   const money='GOLD '+player.gold;
   lettering(money,x+w-15-textWidth(money),y+45,uiGold);
-  const stock=tradeMode==='buy'?tavernStock.map(id=>({id,price:items[id].buy}))
+  const stock=tradeMode==='buy'?(tavern?tavernStock:reagentStock).map(id=>({id,price:items[id].buy}))
     : [...new Set(bag.filter(id=>items[id].sell))].map(id=>({id,price:items[id].sell}));
   if(!stock.length) centered('No spare goods to sell.',x,y+79,w,uiCream);
-  const pages=Math.max(1,Math.ceil(stock.length/4));
+  const pages=Math.max(1,Math.ceil(stock.length/6));
   tradePage=Math.min(tradePage,pages-1);
-  stock.slice(tradePage*4,tradePage*4+4).forEach(({id,price},i)=>{
-    const yy=y+66+i*20,buying=tradeMode==='buy';
+  stock.slice(tradePage*6,tradePage*6+6).forEach(({id,price},i)=>{
+    const yy=y+63+i*17,buying=tradeMode==='buy';
     box(tx-2,yy-5,w-26,17,i%2?'#52402e':'#46372b');
     itemIcon(id,tx+9,yy+6,false);
     const quantity=buying?'':' x'+bag.filter(item=>item===id).length;
@@ -400,17 +412,19 @@ function tavernTrade(){
     action(price+'g',x+w-36,yy,()=>{
       if(buying){
         if(player.gold<price){inventoryMessage='You need more gold.';return;}
-        player.gold-=price;bag.push(id);
+        player.gold-=price;receiveItem(id);
       }else{
         const pos=bag.indexOf(id);
         if(pos<0) return;
         bag.splice(pos,1);player.gold+=price;
       }
+      sound('coin');
       inventoryMessage=(buying?'Bought ':'Sold ')+itemName(id)+'.';
     });
   });
-  if(tradePage>0) action('<',tx,y+143,()=>tradePage--);
-  if(tradePage+1<pages) action('>',x+w-20,y+143,()=>tradePage++);
-  rule(tx,y+154,w-30);
-  centered(inventoryMessage||'Choose a price to trade.',x,y+163,w,uiCream);
+  if(tradePage>0) action('<',tx,y+165,()=>tradePage--);
+  if(tradePage+1<pages) action('>',x+w-20,y+165,()=>tradePage++);
+  if(pages>1) centered((tradePage+1)+' / '+pages,x,y+165,w,uiCream);
+  rule(tx,y+179,w-30);
+  centered(inventoryMessage||'Choose a price to trade.',x,y+186,w,uiCream);
 }

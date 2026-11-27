@@ -1,67 +1,49 @@
-# Vesper Abbey — Act I RPG Plan
+# Vesper Abbey — Full RPG Roadmap
 
-**Goal:** Evolve the pure-code *Ultima VII*-style Vesper Abbey visual slice into a complete, self-contained **Chapter I playable RPG** ("The Bell & The Crypt") built on a clean, data-driven engine ready for future chapters.
-
-All visuals remain **100% pure offline JavaScript/Canvas pixel art** (no image generation, no external URLs, no raster assets), preserving the 45° up-left oblique projection, `1px` black outlines, HUD-free fullscreen viewport, Bayer-dithered lighting, custom bitmap font, and ornate *Ultima VII* gumps.
+**Visual & Technical Guardrails:** 100% pure offline JavaScript/HTML/CSS Canvas pixel art (zero image generation, zero external URLs or raster/audio assets), `400×250` logical pixel art with nearest-neighbor scaling, 45° up-left oblique projection, `1px` `#000000` outlines, HUD-free fullscreen viewport, Bayer-dithered lighting, custom bitmap font, pointing-hand cursor, and ornate *Ultima VII* gumps.
 
 ---
 
-## Chapter I Story Loop: *The Bell & The Crypt*
-
-1. **Arrival in Pilgrim's Court:**
-   - The Wayfarer arrives at Vesper Abbey to find the chapel reliquary sealed, Warden Vale's brass key lost near the fountain, and strange scratching echoing from beneath the **Rose Chapel** flagstones.
-   - Warden Vale keeps the east abbey road barred until the crypt threat is settled.
-2. **Investigate & Gear Up:**
-   - Talk to **Brother Oren**, **Warden Vale**, and **Mara the Innkeeper**—clues dynamically unlock new dialogue topics and entries in your **Chronicle (`J`)**.
-   - Trade gold with **Mara** (`+trade`) for Bread, Healing Potions, a **Brass Lantern**, or a **Steel Sword**, and equip gear directly onto the **Wayfarer Paperdoll (`B`)**.
-   - Recover the **Brass Key** by the fountain, open the **Rose Chapel Reliquary**, and discover the **Crypt Key** + clue pointing to the **Chapel Trapdoor**.
-3. **Delve into the Rose Chapel Crypt:**
-   - Descend the trapdoor into a dark, multi-room 45° oblique stone dungeon lit by toggleable wall sconces and your equipped light source (Bayer-dithered darkness).
-   - Fight **Crypt Rats** and **Skeletal Wardens** using real-time *Ultima VII* melee combat (`C` combat stance + click enemy or `Space` to strike, floating damage numbers, XP & level-ups).
-   - Pull an **iron wall lever** to raise a barred portcullis, loot treasure chests, defeat the **Bone Warden**, and recover the **Silver Thorn**.
-4. **Resolve Chapter I:**
-   - Return to the surface and present the **Silver Thorn** to **Brother Oren** to earn a **Blessed Blade** (or sovereign reward + XP), heal to full, and complete Chapter I—unlocking Warden Vale's blessing for the road east.
+## Milestone 1 — Act I: *The Bell & The Crypt* ✅ (Complete)
+- Pilgrim's Court, enterable Rose Chapel & Pilgrim Inn, and the 4-room **Rose Chapel Crypt**
+- Paperdoll equipment (`W/S/A/L`), Leather Backpack drag/drop, Mara's Tavern Trade, Quest Chronicle (`J`), `localStorage` Save/Load/Reset (`F5`/`F9`)
+- Real-time melee combat (`C` / `Space` / click enemy), Crypt Rats, Skeletal Guard, Bone Warden boss, XP & leveling, Inn rescue
 
 ---
 
-## Core RPG Architecture (Milestone 1)
+## Milestone 2 — Deep *Ultima* Systems: *Magic, Time, Ranged & Sound* (Complete)
 
-### 1. Data-Driven State & Persistence (`rpg.js` / clean modular split)
-- Centralized serializable game state:
-  - `zone`: `'court'` | `'crypt'`
-  - `player`: `x, y, dir, hp, maxHp, level, xp, nextXp, gold, combatMode, equip: { weapon, shield, armor, light }`
-  - `bag`: array of item IDs (consumables, keys, quest items, equippable gear)
-  - `quests`: structured quest states (`lost_key`, `chapel_crypt`, `silver_thorn`) with dynamic journal entries
-  - `flags`: opened doors/chests, pulled levers, lit/unlit flames, collected world loot, defeated enemies, NPC dialogue flags
-- **Save / Load / New Game** via `localStorage` (accessible from the **Chronicle (`J`)** gump and `F5` / `F9`).
+### 1. Classic *Ultima* Reagent & Rune Spellbook (`M` / `magic.js`)
+- **4 Collectible & Purchasable Reagents:** `Garlic`, `Ginseng`, `Sulfurous Ash`, `Nightshade` (found growing in abbey gardens/crypt + sold by Brother Oren & Mara; stacked with crisp counts in the backpack/reagent pouch).
+- **Ornate Spellbook Gump (`M` or clickable book button on Paperdoll):**
+  - Classic *Ultima* open-parchment leather grimoire showing 4 spells with rune sigils, Words of Power, reagent costs, MP/mana cost, and clickable **Cast** (or quick hotkeys `1`–`4`):
+    1. **`In Lor` (Light — 1 Sulfurous Ash, 3 MP):** Summons a golden magical aura around the Wayfarer that expands the Bayer-dithered light radius for 60 seconds.
+    2. **`An Mani` (Heal — 1 Garlic + 1 Ginseng, 4 MP):** Golden healing sparkles restoring `+14 HP`.
+    3. **`Vas Flam` (Firebolt — 1 Sulfurous Ash + 1 Nightshade, 5 MP):** Launches a blazing pixel fireball projectile toward the cursor or nearest foe, exploding in pixel embers for heavy magic damage!
+    4. **`An Ex Por` (Unlock — 1 Sulfurous Ash + 1 Garlic, 4 MP):** Magically unlocks a nearby locked chest, door, or trapdoor without needing the key (and briefly reveals secrets).
+  - Casting any spell floats classic golden-cyan **Words of Power** (`"In Lor!"`, `"Vas Flam!"`) above the Wayfarer and updates `MP` (slowly regenerating over time and restored by resting at Pilgrim Inn's bed or drinking a Potion!).
 
-### 2. Real Paperdoll Equipment, Stats & Tavern Trade
-- **Equippable gear** with real stat bonuses and lighting effects:
-  - Weapons: `Short Sword` (+3 ATK), `Steel Sword` (+6 ATK), `Blessed Blade` (+9 ATK)
-  - Shields: `Oak Shield` (+2 DEF), `Abbey Kite Shield` (+4 DEF)
-  - Armor: `Chain Hauberk` (+2 DEF), `Plate Mail` (+4 DEF)
-  - Light: `Candle` (small radius), `Brass Lantern` (wide warm radius in crypt & night!)
-- Paperdoll gump (`B`) displays `LVL`, `HP`, `ATK`, `DEF`, `GOLD`, and active equipment slots; clicking **Equip / Unequip** in the Leather Backpack updates stats and paperdoll visuals.
-- Clicking **`+trade`** with Mara opens an ornate buy/sell overlay using `player.gold`.
+### 2. Ranged Combat — Shortbow & Arrows
+- Add **`Shortbow`** (`weapon` slot, `+4 ATK`, ranged projectile attack!) and **`Arrows`** (purchasable from Mara / found in the court & crypt).
+- When `Shortbow` is equipped in Combat Mode, clicking an enemy or pressing `Space` looses a crisp pixel arrow across the room with impact flash & damage!
 
-### 3. Quest Chronicle Gump (`J`)
-- Parchment-and-filigree journal gump (also reachable via a compact chronicle icon on the Paperdoll card so the main viewport stays 100% HUD-free).
-- Lists active/completed quests, current clues, controls reminder, and **Save / Load / Reset** actions.
+### 3. Living World Clock & NPC Daily Schedules
+- Replace the static boolean `night` with a real **24-hour Britannia World Clock** (`state.time`, advancing smoothly through **Dawn → Morning → Midday → Dusk → Night**; pressing `L` advances to the next phase of day, and clicking the quilted **Pilgrim Inn Bed** lets you **Rest until Dawn** restoring full HP & MP!).
+- Display a subtle, ornate *Ultima*-style **Sun/Moon phase emblem & hour** inside the Paperdoll/Chronicle (keeping the main gameplay viewport unobstructed).
+- **Dynamic Lighting Phases:** Warm golden Dawn tint, crisp bright Day, amber-violet Dusk, and full Bayer-dithered torchlit Night (surface torches automatically light at dusk/night unless manually extinguished!).
+- **Real NPC Daily Routines & Time-Aware Greetings:**
+  - **Brother Oren:** Morning prayers inside Rose Chapel → Midday tending west cloister & garden → Dusk/Night evening vigil inside Rose Chapel by the altar.
+  - **Warden Vale:** Morning/Midday patrolling Pilgrim's Court & east gate → Dusk/Night warming up by Pilgrim Inn's hearth & doorway before late-night rounds.
+  - **Mara the Innkeeper:** Morning outside inspecting the supply cart & courtyard → Midday through Night inside Pilgrim Inn tending the hearth, bar, and travelers.
 
-### 4. Second Map Zone: The Rose Chapel Crypt (`crypt.js`)
-- Built with the same 45° up-left oblique masonry, dressed dark crypt flagstones, stone pillars, wall sconces, sarcophagi, cobwebs, a pullable **wall lever**, a **barred iron portcullis** (blocking the sanctum until pulled), loot chests, and stone stairs back up to Rose Chapel.
-- Always dimly lit using the Bayer-dithered light engine so lighting sconces and carrying a Brass Lantern feels genuinely atmospheric and tactical.
-
-### 5. Real-Time *Ultima VII* Combat & Enemies
-- Toggle **Combat Mode** with **`C`** (or clicking a hostile enemy directly enters combat and engages).
-- Pixel-art 45° oblique enemies with `1px` black outlines and walk/attack/hit frames:
-  - **Crypt Rat** (fast, low HP, drops coins)
-  - **Skeletal Guard** (patrols crypt halls, drops gold/potion)
-  - **Bone Warden** (boss guarding the sanctum vault, guards the Silver Thorn)
-- Melee swing arc, brief hit-flash, floating pixel damage numbers, XP gain + `Level Up!` celebration, and classic *Ultima* rescue if defeated (wake up at Pilgrim Inn bed with Mara tending your wounds).
+### 4. Procedural 1992 Sound Blaster / AdLib WebAudio Engine (`audio.js`)
+- 100% pure code using `AudioContext` (unlocks automatically on first user gesture; zero external audio files; toggle mute with **`U`** or icon in Chronicle).
+- Crisp retro SFX for footsteps (cobble/wood/crypt stone), sword swing, bow twang, flesh/bone impact, miss whoosh, door creak, chest unlock, iron lever clank & portcullis grind, coin clink, potion gulp/bread crunch, flame toggle, spell Words-of-Power chime & Firebolt burst, and Level Up fanfare.
+- Optional gentle procedural medieval lute/harpsichord background motif (quiet, atmospheric, distinct mood for Pilgrim's Court vs. Rose Chapel Crypt, cleanly toggleable with `U`).
 
 ---
 
-## Future Milestones (Post-Act I)
-- **Milestone 2:** World Clock (Dawn / Day / Dusk / Night) + full NPC daily schedules + Reagent/Rune Spellbook (*Light*, *Heal*, *Unlock*, *Firebolt*).
-- **Milestone 3:** East Forest Road, Bandit Camp, and a second walled town with recruitable party companion.
+## Milestone 3 — Act II World Expansion: *Briarwood Road, Thornwatch & Companion* (Next)
+- **East Road Transition:** Once Warden Vale opens the East Gate (or via Act I completion), step east into **Briarwood Road** (45° oblique autumn forest, sparkling brook & wooden footbridge, ruined wayside shrine, herb glade, wolves & highwaymen, and a **Bandit Watchtower** mini-dungeon).
+- **Second Settlement — Thornwatch Hamlet:** Blacksmith (forges upgraded armor/weapons/arrows), Apothecary (reagents & advanced spells), and Act II storyline continuing the Order of the Thorn mystery.
+- **Recruitable Party Companion (*Sera the Ranger*):** Joins your party, follows across zones, fights beside you with bow/blade in Combat Mode, has her own arched portrait, camp/town banter, and a switchable **Companion Paperdoll tab** in the inventory gump!

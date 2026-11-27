@@ -4,6 +4,7 @@ const mouse={x:0,y:0,shown:false};
 let cameraX=0,cameraY=0,playerWalk=0,overlay=null,selected=-1,inventoryMessage='';
 let path=[],speech=null,notice=null,visible=[],clock=0,last=0,drag=null,ignoreClick=false,pending=null;
 let tradeMode='buy', tradePage=0, resetPending=false;
+let trader=null,stepDistance=0;
 const drops=[];
 
 function add(k,x,y,extra={}) {
@@ -122,7 +123,6 @@ for(const [i,[x,y]] of [[304,344],[313,350],[322,360],[353,334],[381,342],[491,3
   add('shrub',x,y,{variant:i+8});
 }
 const monk=add('folk',350,357,{role:'monk',name:'Brother Oren',
-  greeting:'Well met, pilgrim. The west cloister keeps its vigil.',
   topics:{name:'Oren, of the Order of the Thorn.',job:'I keep the book of hours.',abbey:'The Rose Chapel is open to all.',
     reliquary:()=>{
       if(state.quests.silver_thorn==='complete') return 'The Thorn is in our care. Tell Vale what thou hast done.';
@@ -137,10 +137,10 @@ const monk=add('folk',350,357,{role:'monk',name:'Brother Oren',
       state.quests.silver_thorn='complete';
       gainXP(15); player.hp=player.maxHp;
       return 'The Silver Thorn! Take the Blessed Blade. The bell rings for thee. Tell Vale the abbey is safe.';
-    }},
-  patrol:[[348,357],[365,362],[363,377],[348,368]],pace:8});
+    },reagents:()=>openTrade(monk)},
+  patrol:[[348,357],[365,362],[363,377],[348,368]],pace:8,
+  indoorPatrol:[[423,292],[430,293],[438,288],[430,290]]});
 const guard=add('folk',532,365,{role:'guard',name:'Warden Vale',
-  greeting:'Good eve, traveler. There is scratching beneath the Rose Chapel flagstones.',
   topics:{name:'They call me Vale, the abbey warden.',job:'I watch the court and guard the east gate.',abbey:'Brother Oren keeps the chapel. Something stirs beneath it.',
     key:()=>{
       state.flags.dialogue.vale=true;
@@ -150,31 +150,42 @@ const guard=add('folk',532,365,{role:'guard',name:'Warden Vale',
     road:()=>{
       if(state.quests.silver_thorn!=='complete') return 'The east road stays barred until Oren has the Silver Thorn.';
       state.flags.open['east-road']=true;
+      sound('lever');
       return 'The Silver Thorn is home! I have raised the east gate. Safe travels, Wayfarer.';
     }},
-  patrol:[[532,365],[539,379],[531,397],[524,380]],pace:11});
+  patrol:[[532,365],[539,379],[531,397],[524,380]],pace:11,
+  gatePatrol:[[674,373],[689,382],[682,402],[672,390]],
+  indoorPatrol:[[654,337],[650,346],[660,342],[657,335]]});
 const host=add('folk',595,394,{role:'host',name:'Mara the Innkeeper',
-  greeting:'Our hearth is warm and the bread is fresh. Come in, if the road has worn you thin.',
   topics:{name:'Mara. My family has kept this inn for three generations.',job:'I bake bread and keep a bed for the road-weary.',abbey:'Take the stone walk west to find Brother Oren.',
     inn:()=>{
       state.flags.dialogue.mara=true;
       return 'Vale came in cold after searching the fountain. Take a lantern if you are going below the chapel.';
     },
-    trade:()=>{tradeMode='buy';tradePage=0;setOverlay('trade');}},
-  patrol:[[595,395],[586,399],[592,413],[605,406]],pace:7,
+    trade:()=>openTrade(host)},
+  patrol:[[630,392],[622,398],[627,407],[632,410],[627,400]],pace:7,
   indoorPatrol:[[inn.x+81,inn.y+42],[inn.x+93,inn.y+41],[inn.x+94,inn.y+46],[inn.x+84,inn.y+48]]});
 monk.dir=2;
 
+for(const [id,item,x,y] of [['garden-garlic','Garlic',341,348],['garden-ginseng','Ginseng',362,344],
+  ['garden-nightshade','Nightshade',341,374],['court-ash','Ash',559,395],['court-arrows','Arrows',580,391]]){
+  Object.assign(loot(item,x,y),{id,amount:item==='Arrows'?8:1});
+}
+for(const [id,item,x,y] of [['crypt-ash','Ash',84,164],['crypt-nightshade','Nightshade',95,211],
+  ['crypt-ginseng','Ginseng',268,190],['crypt-garlic','Garlic',169,110],['crypt-arrows','Arrows',65,179]]){
+  cryptObjects.push({k:'item',id,item,x,y,amount:item==='Arrows'?8:1});
+}
 for(const [list,prefix] of [[objects,'court'],[cryptObjects,'crypt']]){
   list.forEach((o,i)=>{
     o.id??=prefix+'-'+i;
     if(o.k==='door'||o.k==='chest') persistToggle(o,'open',false);
-    if(o.light) persistToggle(o,'lit',o.lit??true);
+    if(o.light) persistToggle(o,'lit',o.k==='torch'&&!o.b&&prefix==='court'
+      ?()=>phaseAt(state.time)!==1:o.lit??true);
   });
 }
 function persistToggle(o,key,initial){
   Object.defineProperty(o,key,{
-    get:()=>state.flags[key][o.id]??initial,
+    get:()=>state.flags[key][o.id]??(typeof initial==='function'?initial():initial),
     set:value=>{state.flags[key][o.id]=value;}
   });
 }
@@ -191,12 +202,14 @@ function restoreGame(saved){
   state=saved;player=state.player;bag=state.bag;playerWalk=0;
   drops.splice(0,drops.length,...saved.flags.dropped.map(dropObject));
   visible=[];path=[];speech=null;notice=null;pending=null;
+  sky=[...dayPhases[phaseAt(state.time)].tint];patrolTime=0;manaRest=0;stepDistance=0;
   setOverlay(null);keys.clear(); resetCombat();
+  syncSound();
 }
 function changeZone(zone,x,y){
   state.zone=zone;player.x=x;player.y=y;player.dir=0;playerWalk=0;
   player.combatMode=false;pending=null;path=[];speech=null;notice=null;visible=[];
-  engagement=null;effects=[];slash=null;
+  engagement=null;effects=[];slash=null;projectiles=[];sparks=[];stepDistance=0;
 }
 function rescue(){
   changeZone('court',bed.x+12,bed.y+3);
@@ -252,22 +265,31 @@ function walk(dt) {
   let step=dt*60;
   if(dx||dy) {path=[]; pending=null; engagement=null;}
   else if(path.length){
-    while(path.length&&Math.hypot(path[0][0]-player.x,path[0][1]-player.y)<.4) path.shift();
+    while(path.length&&Math.hypot(path[0][0]-player.x,path[0][1]-player.y)<.4){
+      [player.x,player.y]=path.shift();
+    }
     if(path.length){dx=path[0][0]-player.x;dy=path[0][1]-player.y;step=Math.min(Math.hypot(dx,dy),step);}
   }
   const distance=Math.hypot(dx,dy);
   playerWalk=0;
   if(!distance) return;
   speech=null;
-  const x=player.x+dx/distance*step,y=player.y+dy/distance*step;
+  const [x,y]=path.length&&step===distance?path[0]:[player.x+dx/distance*step,player.y+dy/distance*step];
+  const oldX=player.x,oldY=player.y;
   if(!blocked(x,player.y)) player.x=x;
   if(!blocked(player.x,y)) player.y=y;
+  stepDistance+=Math.hypot(player.x-oldX,player.y-oldY);
+  if(stepDistance>=12){
+    sound(state.zone==='crypt'?'stone':inside(inn,player.x,player.y)?'wood':'cobble');
+    stepDistance-=12;
+  }
   setDirection(player,dx,dy);
   playerWalk=Math.floor(clock/110)%4;
 }
-function followPatrol(o,t,active) {
+function followPatrol(o,t) {
   if(speech?.o===o){o.walk=0;return;}
-  const points=active===inn&&o.indoorPatrol?o.indoorPatrol:o.patrol;
+  const [room,points]=schedule(o);
+  o.b=room;
   const period=3100, shift=o.role==='monk'?0:1400;
   const phase=(t+shift)/period, i=Math.floor(phase)%points.length;
   const [x,y]=points[i], [nx,ny]=points[(i+1)%points.length];
@@ -291,28 +313,34 @@ function nightShade(w,h,active) {
   }
   lightMap.fill(0);
   warmMap.fill(0);
+  const underground=state.zone==='crypt', [red,green,blue,darkness,glow]=sky;
+  const lampGlow=underground?1:glow;
   const lamps=visible.filter(o=>o.light&&o.lit).map(o=>{
     const offset=o.k==='torch'?18:o.k==='item'?o.z+9:11;
     const flicker=Math.sin(clock/131+o.x)*.035;
-    return [o.x-(o.k==='item'?0:5),o.y-offset,o.light,.97+flicker,.64,.84];
+    return [o.x-(o.k==='item'?0:5),o.y-offset,o.light,(.97+flicker)*lampGlow,.64,o.k==='torch'?.71:.84];
   });
   for(const b of state.zone==='court'?houses:[]) {
     if(b===active||b.x>cameraX+w+80||b.x+b.w<cameraX-80) continue;
     for(const i of [24,b.w-19]){
-      lamps.push([b.x+i-7,b.y+b.h-11,13,.87,1,.85]);
-      lamps.push([b.x+i-3,b.y+b.h+6,21,.8,1,.55]);
+      lamps.push([b.x+i-7,b.y+b.h-11,13,.91*glow,1,.85]);
+      lamps.push([b.x+i-3,b.y+b.h+6,24,.87*glow,1,.55]);
     }
-    for(const i of [29,62]) lamps.push([b.x+b.w+3,b.y+i-4,17,.74,1,.72]);
+    for(const i of [29,62]) lamps.push([b.x+b.w-9,b.y+i-8,17,.77*glow,1,.72]);
   }
-  const underground=state.zone==='crypt', carried=playerStats().light;
+  const carried=playerStats().light, magic=state.lightRemaining>0;
   const radius=underground?24:active?36:29;
-  lamps.push([player.x-4,player.y-8,radius+carried,.92,carried===32?.78:carried?.46:.22,.84]);
+  lamps.push([player.x-4,player.y-8,radius+carried+(magic?44:0),
+    magic?.96+Math.sin(clock/150)*.035:.92*lampGlow,magic?.86:carried===32?.78:carried?.46:.22,.84]);
+  for(const p of projectiles) if(p.kind==='fire') lamps.push([p.x,p.y-10,34,.99,1,.81]);
+  for(const p of sparks) if(p.kind==='fire'&&p.i===0)
+    lamps.push([p.x,p.y,33,Math.max(0,1-(clock-p.start)/380),.9,.86]);
 
   for(const [wx,wy,r,strength,warm,aspect] of lamps){
     const x=Math.round(wx-cameraX),y=Math.round(wy-cameraY),yr=r*aspect;
     for(let j=Math.max(0,Math.ceil(y-yr));j<=Math.min(h-1,Math.floor(y+yr));j++){
       const dy=((j-y)/yr)**2;
-      for(let i=Math.max(0,x-r);i<=Math.min(w-1,x+r);i++){
+      for(let i=Math.max(0,Math.ceil(x-r));i<=Math.min(w-1,Math.floor(x+r));i++){
         const d=dy+((i-x)/r)**2;
         if(d>=1) continue;
         const v=strength*Math.min(1,(1-d)/.61), idx=j*w+i;
@@ -326,10 +354,10 @@ function nightShade(w,h,active) {
     const i=y*w+x,v=lightMap[i];
     const d=(bayer[((y+cameraY)&3)*4+((x+cameraX)&3)]+.5)/16;
     const warm=warmMap[i], lit=v>d, index=i*4;
-    data[index]=lit?64+warm*157:15;
-    data[index+1]=lit?42+warm*88:17;
-    data[index+2]=lit?26+warm*18:28;
-    data[index+3]=lit?Math.round(55*(1-v)+warm*59):underground?170:222;
+    data[index]=lit?64+warm*171:underground?15:red;
+    data[index+1]=lit?42+warm*95:underground?17:green;
+    data[index+2]=lit?26+warm*18:underground?28:blue;
+    data[index+3]=lit?Math.round((underground?1:Math.min(1,darkness/95))*55*(1-v)+warm*59):underground?170:Math.round(darkness);
   }
   shadeContext.putImageData(shadeImage,0,0);
   g.drawImage(shadeLayer,0,0);
@@ -347,12 +375,13 @@ function smoke(b) {
 }
 function ambient(active) {
   if(active) return;
+  const night=phaseAt(state.time)===3;
   for(let i=0;i<37;i++){
     const n=hash(i,16), phase=clock/1000+(n%48)/8;
-    const x=295+(n>>>9)%420+Math.cos(phase)*8+(state.night?0:phase*5%31);
+    const x=295+(n>>>9)%420+Math.cos(phase)*8+(night?0:phase*5%31);
     const y=303+(n>>>20)%137+Math.sin(phase*1.4)*6;
     if(houses.some(b=>x>b.x-40&&x<b.x+b.w+1&&y>b.y-28&&y<b.y+b.h+2)) continue;
-    if(state.night){
+    if(night){
       if(Math.sin(phase*2.7)<.12) continue;
       box(x-1,y,3,1,'#81783a'); box(x,y-1,1,3,'#81783a'); box(x,y,1,1,'#e6d980');
     }else{
@@ -372,7 +401,7 @@ function drawEastGate(o){
 }
 function drawCrypt(){
   g.drawImage(cryptFloor,0,0);
-  visible=[...cryptObjects,...drops.filter(o=>o.zone==='crypt'),...enemies.filter(o=>o.hp)];
+  visible=[...cryptObjects.filter(o=>!state.flags.collected[o.id]),...drops.filter(o=>o.zone==='crypt'),...enemies.filter(o=>o.hp)];
   const layers=[...visible,{...player,k:'hero',walk:playerWalk}].sort((a,b)=>a.y-b.y);
   for(const o of layers) {
     if(o.k==='enemy') enemyArt(o);
@@ -413,12 +442,14 @@ function drawScene(active,w,h) {
 function frame(now){
   const dt=Math.min(35,now-last)/1000;
   last=now;clock=now;
+  updateWorld(dt);
   walk(dt);
   if(pending&&Math.hypot(pending.x-player.x,pending.y-player.y)<15){
     const {run}=pending;
     pending=null;path=[];run();
   }
-  updateCombat(dt);
+  if(!overlay&&!speech){updateMagic(dt);updateProjectiles(dt);updateCombat(dt);}
+  updateSound();
   const underground=state.zone==='crypt';
   const active=underground?null:houses.find(b=>inside(b,player.x,player.y));
   const w=400,h=250;
@@ -428,19 +459,22 @@ function frame(now){
   cameraY=underground?0:Math.max(0,Math.min(H-h,Math.round(anchorY-h/2)));
   if(underground) drawCrypt();
   else{
-    for(const o of [monk,guard,host]) followPatrol(o,now,active);
+    for(const o of [monk,guard,host]) followPatrol(o,patrolTime);
     drawScene(active,w,h);
   }
-  if(underground||state.night) nightShade(w,h,active);
+  if(underground||sky[3]>.5||state.lightRemaining>0||projectiles.some(p=>p.kind==='fire')) nightShade(w,h,active);
   if(!underground){
     g.save();g.translate(-cameraX,-cameraY);ambient(active);g.restore();
   }
+  drawMagicAura();
+  drawProjectiles();
   drawCombatEffects();
   controls=[];
   if(speech) dialogue(active);
   if(overlay==='pack') inventory();
   if(overlay==='chronicle') chronicle();
   if(overlay==='trade') tavernTrade();
+  if(overlay==='spells') spellbook();
   if(notice&&notice.until>clock){
     const {x,y,w:width}=notice.anchor;
     const tx=overlay?Math.round((w-textWidth(notice.msg))/2):
@@ -466,6 +500,7 @@ function setOverlay(next){
 }
 function togglePack(){setOverlay(overlay==='pack'?null:'pack');}
 function toggleChronicle(){setOverlay(overlay==='chronicle'?null:'chronicle');}
+function openTrade(o){trader=o;tradeMode='buy';tradePage=0;setOverlay('trade');}
 function useItem(){
   const id=bag[selected], item=items[id];
   if(!item) return;
@@ -476,8 +511,12 @@ function useItem(){
     else bag.splice(selected,1);
     inventoryMessage=id+' equipped.';
   }else if(item.heal){
-    if(player.hp===player.maxHp){inventoryMessage='Health is full.';return;}
+    if(player.hp===player.maxHp&&(!item.mana||player.mp===player.maxMp)){
+      inventoryMessage=item.mana?'Health and mana are full.':'Health is full.';return;
+    }
     player.hp=Math.min(player.maxHp,player.hp+item.heal);
+    if(item.mana) player.mp=Math.min(player.maxMp,player.mp+item.mana);
+    sound(item.mana?'potion':'bread');
     bag.splice(selected,1);
     inventoryMessage=itemName(id)+' used.';
   }else return;
@@ -532,6 +571,7 @@ function hitting(x,y){
 }
 
 screen.addEventListener('pointerdown',e=>{
+  unlockAudio();
   pointer(e);
   ignoreClick=false;
   const slot=controls.find(c=>c.itemIndex!==undefined&&hits(c,mouse.x,mouse.y));
@@ -572,35 +612,45 @@ function takeLoot(o){
   state.flags.collected[o.id]=true;
   if(o.gold){
     player.gold+=o.gold;
+    sound('coin');
     toast(o.gold+' gold taken.',o);
     return;
   }
-  bag.push(o.item);
-  toast(itemName(o.item)+' taken.',o);
+  receiveItem(o.item,o.amount);
+  sound('item');
+  toast(items[o.item].ammo?o.amount+' arrows taken.':itemName(o.item)+' taken.',o);
+}
+function openReliquary(magic=false){
+  reliquary.open=true;
+  if(magic) state.flags.open['reliquary-spell']=true;
+  bag.push('Crypt Key','Parchment');
+  state.quests.lost_key='complete';
+  if(state.quests.chapel_crypt!=='complete') state.quests.chapel_crypt='active';
+  sound('unlock');
+  toast('Crypt Key and parchment taken.',reliquary);
 }
 function interact(o){
   if(o.k==='door'){
     if(o.open&&Math.abs(player.x-o.x)<=8&&Math.abs(player.y-o.y)<6) return;
     o.open=!o.open;path=[];
+    sound(o.open?'doorOpen':'doorClose');
     toast(o.b.name+(o.open?' opens.':' closes.'),o);
   }else if(o.k==='folk'){
     path=[];notice=null;
     state.flags.dialogue[o.role+'Met']=true;
     if(o===guard&&state.quests.chapel_crypt==='hidden') state.quests.chapel_crypt='active';
     speech={o,msg:o===guard&&state.quests.silver_thorn==='complete'
-      ?'The Thorn is home! Ask me about the east road.':o.greeting};
+      ?'The Thorn is home! Ask me about the east road.':schedule(o)[2]};
   }else if(o.k==='item'&&!o.fixture) takeLoot(o);
   else if(o===reliquary){
     if(o.open){toast('The chapel reliquary lies open.',o);return;}
     if(!bag.includes('Brass Key')) {toast('Locked. A brass key might fit.',o);return;}
-    o.open=true;
-    bag.push('Crypt Key','Parchment');
-    state.quests.lost_key='complete';state.quests.chapel_crypt='active';
-    toast('Crypt Key and parchment taken.',o);
+    openReliquary();
   }else if(o===trapdoor){
     if(!state.flags.open.trapdoor&&!bag.includes('Crypt Key')){
       toast('Locked with an iron seal. Check the reliquary.',o);return;
     }
+    if(!state.flags.open.trapdoor) sound('unlock');
     state.flags.open.trapdoor=true;
     state.quests.chapel_crypt='complete';
     if(state.quests.silver_thorn==='hidden') state.quests.silver_thorn='active';
@@ -610,6 +660,7 @@ function interact(o){
     changeZone('court',trapdoor.x-6,trapdoor.y+9);
     toast('Rose Chapel',player);
   }else if(o.k==='lever'){
+    if(!state.flags.open.portcullis) sound('lever');
     state.flags.open.portcullis=true;
     toast('The iron portcullis rises.',o);
   }else if(o.k==='gate') toast(state.flags.open.portcullis?'The portcullis is raised.':'The portcullis is barred.',o);
@@ -619,6 +670,7 @@ function interact(o){
       toast('The Bone Warden guards the Thorn.',o);return;
     }
     o.open=true;
+    sound('unlock');
     if(o.id==='thorn-chest'){
       bag.push('Silver Thorn','Plate Mail');
       toast('Silver Thorn and Plate Mail taken.',o);
@@ -628,10 +680,16 @@ function interact(o){
     }
   }else if(o.k==='chest'){
     o.open=!o.open;
+    sound(o.open?'doorOpen':'doorClose');
     toast(propNames.chest,o);
+  }else if(o===bed){
+    state.time=6;
+    player.hp=player.maxHp;player.mp=player.maxMp;manaRest=0;player.combatMode=false;
+    toast('You rest until dawn. Health and mana restored.',o);
   }else if(o===eastGate) toast(state.flags.open['east-road']?'The east road is open.':'Barred by order of Warden Vale.',o);
   else if(o.light&&o.k!=='altar'){
     o.lit=!o.lit;
+    sound('flame');
     const name=o.fixture?'The candle':o.k==='hearth'?'The hearth':state.zone==='crypt'?'The sconce':'The brazier';
     toast(name+(o.lit?' is lit.':' goes dark.'),o);
   }else toast((o.k==='cauldron'&&!o.source.lit?'a kettle of cooling broth':propNames[o.k])||
@@ -648,7 +706,11 @@ screen.addEventListener('click',e=>{
   const avatar=Math.abs(wx-player.x+2)<14&&wy>=player.y-29&&wy<=player.y+4;
   if(avatar&&e.detail===2){togglePack();return;}
   const o=hitting(wx,wy);
-  if(o?.k==='enemy'){engage(o);return;}
+  if(o?.k==='enemy'){
+    engage(o);
+    if(items[player.equip.weapon]?.ranged){engagement=null;strike(o);}
+    return;
+  }
   if(avatar&&!o) return;
   if(o?.k!=='folk') speech=null;
   pending=null;engagement=null;path=[];
@@ -658,7 +720,7 @@ screen.addEventListener('click',e=>{
       pending={x:o.x,y:o.y,run:()=>interact(o)};
       route(o.x,o.y);
     }else if(o.k==='altar'&&wy<=o.y-16&&Math.abs(wx-o.x+7)>=8){
-      o.lit=!o.lit;toast(o.lit?'The candelabra is lit.':'The candelabra goes dark.',o);
+      o.lit=!o.lit;sound('flame');toast(o.lit?'The candelabra is lit.':'The candelabra goes dark.',o);
     }else interact(o);
   }else route(wx,wy);
 });
@@ -666,12 +728,16 @@ addEventListener('keydown',e=>{
   const key=e.key.toLowerCase();
   if(key.startsWith('arrow')||[' ','f5','f9'].includes(key)) e.preventDefault();
   if(e.repeat) return;
+  unlockAudio();
   keys.add(key);
   if(key==='b') togglePack();
   if(key==='j') toggleChronicle();
+  if(key==='m') toggleSpellbook();
+  if(/^[1-4]$/.test(key)&&!overlay) castSpell(Number(key)-1);
   if(key==='c') toggleCombat();
   if(key===' '&&player.combatMode&&!overlay){path=[];pending=null;strike(engagement);}
-  if(key==='l') state.night=!state.night;
+  if(key==='l'&&!overlay&&!speech) cycleDay();
+  if(key==='u') toggleSound();
   if(key==='f5') saveGame();
   if(key==='f9') loadGame();
   if(key==='escape'){
