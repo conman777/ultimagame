@@ -1,9 +1,4 @@
-const itemInfo = {
-  Bread:'A warm loaf from the inn.', Gold:'A gold sovereign.', Potion:'Restores lost health.',
-  Key:'A little brass key.', Candle:'A beeswax taper.', Book:'An illuminated book of hours.'
-};
-
-function itemIcon(k,x,y) {
+function itemIcon(k,x,y,lit=true,t=0) {
   const P=(p,c)=>poly(p.map(([a,b])=>[x+a,y+b]),c,ink);
   if(k==='Bread'){
     P([[-6,-1],[-6,-4],[-3,-7],[2,-7],[5,-5],[6,-2],[3,0],[-4,0]],'#bb7033');
@@ -12,19 +7,42 @@ function itemIcon(k,x,y) {
   }else if(k==='Potion'){
     P([[-2,-9],[2,-9],[2,-5],[4,-3],[3,0],[-3,0],[-4,-2],[-2,-5]],'#ae2753');
     box(x-1,y-8,3,2,'#e4c790'); box(x-2,y-3,2,2,'#f681ae'); box(x+1,y-2,2,1,'#eb5477');
-  }else if(k==='Key'){
-    oval(x-3,y-5,3,3,ink); oval(x-3,y-5,2,2,'#d7a33d');
+  }else if(k==='Brass Key'||k==='Crypt Key'){
+    oval(x-3,y-5,3,3,ink); oval(x-3,y-5,2,2,k==='Crypt Key'?'#929ba7':'#d7a33d');
     box(x-4,y-6,2,2,'#36261b'); line(x-1,y-4,x+5,y-2,ink); line(x-1,y-5,x+5,y-3,'#f6d268');
     box(x+3,y-3,1,3,'#d8a547'); box(x+5,y-3,1,2,'#d8a547');
   }else if(k==='Candle'){
     oval(x,y-1,4,2,ink); oval(x,y-1,3,1,'#c39039');
     box(x-2,y-7,4,7,ink); box(x-1,y-7,2,6,'#ecd7a1');
-    box(x,y-10,1,3,'#e98939'); box(x,y-8,1,1,'#ffec8b');
-  }else if(k==='Book'){
+    box(x,y-8,1,1,'#4b3529');
+    if(lit) taperFlame(x,y-8,t);
+  }else if(k==='Book'||k==='Parchment'){
     P([[-7,-4],[-5,-7],[0,-6],[4,-7],[8,-2],[7,0],[1,-1],[-5,0]],'#6f2937');
     poly([[x-6,y-4],[x-4,y-7],[x,y-6],[x+3,y-7],[x+7,y-3],[x+1,y-2],[x-4,y-2]],'#e5d293');
     line(x,y-5,x+1,y-3,'#9a7750'); line(x-4,y-5,x-2,y-5,'#805636'); line(x+2,y-5,x+4,y-5,'#805636');
     box(x-4,y-4,2,1,'#ac8561'); box(x+4,y-4,2,1,'#ac8561');
+  }else if(k==='Silver Thorn'){
+    P([[-6,-6],[2,-8],[6,-5],[5,-1],[-3,0],[-6,-2]],'#79354d');
+    line(x-5,y-5,x+1,y-7,'#d5a25a'); line(x-4,y-1,x+4,y-2,'#d5a25a');
+    line(x-3,y-2,x+4,y-6,'#c2cdd4'); line(x-1,y-4,x-1,y-6,'#e7ead7');
+    line(x+1,y-4,x+3,y-3,'#acb9cd'); box(x+2,y-6,1,1,'#fff2ce');
+  }else if(k==='Brass Lantern'){
+    P([[-4,-1],[-4,-8],[-2,-10],[2,-10],[4,-8],[4,-1],[2,0],[-2,0]],'#b68038');
+    box(x-2,y-7,5,5,'#e3a84b'); box(x-1,y-6,2,3,'#fff1a1');
+    line(x,y-8,x,y-2,'#78532e'); box(x-1,y-11,3,1,ink);
+  }else if(items[k]?.slot==='weapon'){
+    const color=k==='Blessed Blade'?'#ffe08f':k==='Steel Sword'?'#d4e8e8':'#9eb2b9';
+    P([[-5,-1],[-2,-5],[4,-11],[6,-11],[6,-9],[0,-3],[-3,0]],color);
+    line(x-1,y-5,x+4,y-10,'#fff1d4');line(x-4,y-6,x+1,y-2,'#c69c50');
+    box(x-5,y-1,2,2,'#956a36');
+  }else if(items[k]?.slot==='shield'){
+    P([[-6,-10],[-3,-12],[4,-12],[6,-10],[5,-5],[1,0],[-3,-2],[-6,-6]],'#ba9a60');
+    P([[-4,-10],[4,-10],[4,-6],[1,-2],[-3,-4],[-4,-7]],k==='Kite Shield'?'#41668a':'#8c542c');
+    line(x,y-9,x,y-4,'#f4d37e');line(x-2,y-7,x+2,y-7,'#f4d37e');
+  }else if(items[k]?.slot==='armor'){
+    P([[-3,-11],[3,-11],[7,-8],[5,-5],[3,-6],[3,0],[-4,0],[-4,-6],[-6,-5],[-8,-8]],'#8f9b9e');
+    line(x-5,y-8,x+3,y-9,'#e4e1ce');
+    for(let i=-7;i<0;i+=2) line(x-3,y+i,x+2,y+i,k==='Plate Mail'?'#c9d4d3':'#525c6b');
   }else{
     for(const [a,b] of [[-3,-1],[3,-2],[0,0]]){
       oval(x+a,y+b-2,3,2,ink); oval(x+a,y+b-2,2,1,'#cd973e');
@@ -62,6 +80,11 @@ function flame(x,y,clock) {
   poly([[x-2,y],[x,y-4],[x+1,y-1],[x+2,y-2],[x+2,y+1]],'#ffe992');
   box(x-2,y+1,5,1,'#d75922');
 }
+function taperFlame(x,y,t) {
+  box(x,y-3,1,3,'#db7930');
+  box(x+Math.floor(t/143+x)%3-1,y-4,1,2,'#e9a740');
+  box(x,y-2,1,2,'#fff3b2');
+}
 function door(o,cut) {
   let {x,y}=o;
   if(cut && o.open) {
@@ -70,7 +93,12 @@ function door(o,cut) {
     return;
   }
   arch(x-2,y,22,24,'#b8a586');
+  arch(x-2,y-2,20,22,'#c8b391','#7a6c57');
   arch(x-2,y,17,21,'#251d17');
+  for(const [dx,dy] of [[-9,-18],[-6,-21],[2,-21],[5,-18]]){
+    box(x+dx,y+dy,2,1,'#766a59'); box(x+dx,y+dy+1,1,1,'#e0c8a0');
+  }
+  poly([[x-4,y-24],[x,y-24],[x-1,y-21],[x-3,y-21]],'#cfb88f','#86745b');
   if(o.open){
     poly([[x-10,y-2],[x-10,y-17],[x-16,y-22],[x-17,y-9]],'#743f25',ink);
     line(x-13,y-18,x-14,y-8,'#b88149'); box(x-15,y-12,1,1,'#ffcf72');
@@ -98,6 +126,13 @@ function well(x,y,clock) {
     const n=hash(i,phase%12), a=n%25-12, b=(n>>>8)%8-10;
     box(x+a,y+b,1+n%3,1,i%4===0?'#b7d8c0':'#54868f');
   }
+  for(let i=0;i<2;i++){
+    const radius=2+Math.floor(clock/170+i*5)%10;
+    for(const side of [-1,1]){
+      line(x-4+side*radius,y-9,x-4+side*(radius-2),y-8+Math.floor(radius/4),'#8ab4b1');
+      box(x-4+side*(radius-2),y-10,1,1,'#abc8b7');
+    }
+  }
   wall(x+2,y-3,5,9,false,5);
   oval(x-4,y-14,7,3,ink); oval(x-4,y-15,6,2,'#bdaf90'); oval(x-4,y-15,4,1,'#5690a4');
   box(x-5,y-19,1,6,'#9fd9d3'); box(x-3,y-17,1,4,'#75bbc0'); box(x-6,y-18,1,1,'#d0e7d6');
@@ -113,29 +148,102 @@ function foliage(x,y,salt) {
   }
 }
 
+function banner(x,y,t,red) {
+  const sway=Math.round(Math.sin(t/570+x)*2);
+  const cloth=red?'#8c2d3b':'#3a4989', fold=red?'#b94954':'#596aab';
+  line(x-10,y-23,x+10,y-23,'#b99058');
+  box(x-11,y-24,2,3,'#deb472'); box(x+10,y-24,2,3,'#deb472');
+  poly([[x-7,y-22],[x+8,y-22],[x+7+sway,y-5],[x+sway,y-1],[x-7+sway,y-5]],cloth,ink);
+  line(x-6,y-21,x-6+sway,y-5,fold); line(x+6,y-20,x+5+sway,y-6,fold);
+  line(x-6+sway,y-5,x+sway,y-2,'#c99c5c'); line(x+sway,y-2,x+6+sway,y-5,'#c99c5c');
+  line(x,y-17,x+sway,y-7,'#d9a853'); line(x-3,y-13,x+4,y-13,'#e5c57d');
+  line(x-2,y-15,x+3,y-10,'#b5894e'); box(x,y-13,1,1,'#fff0af');
+}
+function flowerbed(x,y) {
+  wall(x-17,y-12,33,3,false,14);
+  box(x-18,y-14,29,10,'#4b3b25');
+  for(let i=0;i<55;i++){
+    const n=hash(i,x), a=x-17+n%27,b=y-13+(n>>>9)%8;
+    box(a,b,1,1,i%3?'#777238':'#654b2f');
+    if(i%4===0){
+      line(a,b,a+1,b-3,'#556536');
+      box(a,b-3,3,1,['#d5ad56','#aa5b69','#8f85b2'][i%3]);
+      box(a+1,b-4,1,1,'#e4cb99');
+    }
+  }
+}
+function placeSetting(x,y,cheese) {
+  oval(x,y,4,2,'#473b32'); oval(x,y-1,3,1,'#d2c3a2');
+  box(x-2,y-1,1,1,'#eee0b5');
+  if(cheese){
+    poly([[x-2,y-1],[x+1,y-4],[x+3,y-2],[x+2,y]],'#d9a447','#80562e');
+    box(x+1,y-2,1,1,'#ffda7f');
+  }
+  box(x+5,y-2,3,1,'#b39061');
+  box(x+6,y-5,1,4,'#ceab74');
+  poly([[x+4,y-7],[x+8,y-7],[x+7,y-4],[x+5,y-4]],'#b49b70','#43352c');
+  box(x+5,y-7,3,1,'#e5c29a');
+}
+
+const propNames={
+  well:'the pilgrim fountain', torch:'an iron brazier', hearth:'a stone hearth', altar:'the altar of the rose',
+  shelf:'a shelf of chronicles', pew:'an oaken pew', chair:'an oaken stool', chest:'a cedar chest',
+  pillar:'a carved stone pillar', table:'a table set for supper', crate:'a supply crate', barrel:'an ironbound keg',
+  banner:'a banner of the abbey', tapestry:'a woven abbey tapestry', cauldron:'a bubbling cauldron',
+  bar:'a well-worn oak counter', bed:'a quilted bed for pilgrims', cart:'a vintner\'s handcart',
+  sign:'The Pilgrim Inn', board:'Lost brass key. Ask the warden.', flowers:'a bed of late-blooming asters',
+  tree:'an autumn tree', shrub:'a flowering shrub', wall:'a low garden wall'
+};
+// Bounds are relative to a prop's ground anchor and follow the northwest projection.
+const propBounds={
+  well:[-22,-20,45,29], torch:[-10,-28,13,29], hearth:[-25,-32,43,33],
+  altar:[-25,-23,34,24], shelf:[-27,-23,28,22], pew:[-24,-18,24,19], chair:[-17,-18,15,19],
+  chest:[-15,-17,20,18], pillar:[-23,-23,24,24], table:[-25,-23,34,24],
+  crate:[-15,-13,20,14], barrel:[-6,-14,13,16], banner:[-11,-24,23,24],
+  tapestry:[-11,-24,23,24], cauldron:[-9,-18,19,20], bar:[-30,-21,44,21],
+  bed:[-18,-25,28,26], cart:[-22,-16,37,18], sign:[-17,-25,24,26],
+  board:[-16,-23,30,24], flowers:[-20,-18,36,20], shrub:[-12,-12,24,14]
+};
+
 function prop(o,t) {
   const x=Math.round(o.x), y=Math.round(o.y);
   if(o.k==='folk'||o.k==='hero'){person(x,y,o);return;}
   if(o.k==='tree'){g.drawImage(trees[o.variant],x-42,y-63);return;}
   if(o.k==='shrub'){foliage(x,y,o.variant);return;}
   if(o.k==='well'){well(x,y,t);return;}
-  if(o.k==='item'){itemIcon(o.item,x,y-(o.z||0));return;}
+  if(o.k==='item'){itemIcon(o.item,x,y-(o.z||0),o.lit,t);return;}
   if(o.k==='wall'){g.drawImage(o.sprite,x-25,y-23);return;}
   if(o.k==='pillar'){
     const h=o.height||15;
-    wall(x-4,y-5,8,4,false,8); wall(x-3,y-4,6,h,false,6); wall(x-5,y-5,10,h+3,false,8);
+    wall(x-4,y-5,8,4,false,8);
+    wall(x-3,y-4,6,h,false,6);
+    wall(x-h-4,y-h-5,10,3,false,8);
+    box(x-h-5,y-h+1,10,1,'#754f3a');
+    for(let i=-4;i<4;i+=3) box(x-h+i,y-h,1,2,'#d1b58a');
     return;
   }
   if(o.k==='torch'){
     line(x,y,x-5,y-15,ink); line(x+1,y,x-4,y-15,'#997045');
     poly([[x-9,y-17],[x,y-17],[x-3,y-13],[x-6,y-13]],'#667074',ink);
-    flame(x-5,y-18,t);
+    if(o.lit) flame(x-5,y-18,t);
     return;
   }
   if(o.k==='hearth'){
-    wall(x-12,y-13,25,21,false,15); arch(x-4,y-4,19,15,'#282022');
+    const front=(i,j)=>[x-25+i+Math.floor(j*.47),y-25+j];
+    const side=(i,j)=>[x+i+Math.floor(j*.47),y-25-i+j];
+    stoneFace(front,25,22);
+    stoneFace(side,7,22,true);
+    poly([[x-25,y-25],[x-18,y-32],[x+7,y-32],[x,y-25]],'#9b8a74',ink);
+    line(x-23,y-26,x-2,y-26,'#b9a488');
+    for(const i of [-14,-5]) line(x+i,y-26,x+i+6,y-31,'#6c6155');
+    arch(x-4,y-4,21,17,'#a18d76','#574c43');
+    arch(x-4,y-4,17,14,'#282022');
     poly([[x-15,y-4],[x+8,y-4],[x+12,y],[x-11,y]],'#696257',ink);
-    for(const i of [-8,-3,2]) flame(x+i,y-5,t+i*13);
+    box(x-12,y-4,16,2,'#322621');
+    if(o.lit) {
+      for(const i of [-8,-3,2]) flame(x+i,y-5,t+i*13);
+      for(let i=0;i<9;i++) box(x-11+i*2,y-4+hash(i,3)%2,1,1,Math.floor(t/120+i)%4?'#bc522b':'#ffbb55');
+    }
     return;
   }
   if(o.k==='table'||o.k==='altar'){
@@ -144,10 +252,20 @@ function prop(o,t) {
     if(isAltar){
       poly([[x-16,y-23],[x-2,y-23],[x-2,y-9],[x+1,y-7],[x-13,y-7],[x-16,y-9]],'#d2ba89','#513a29');
       line(x-15,y-21,x-15,y-10,'#fff0be'); line(x-14,y-10,x-4,y-10,'#9b6041');
-      vial(x-15,y-15,'#c14e4b'); vial(x+1,y-15,'#487abc');
+      vial(x-19,y-12,'#c14e4b'); vial(x+5,y-13,'#487abc');
+      for(const side of [-1,1]){
+        const a=x-7+side*13,b=y-16;
+        box(a-2,b+4,5,1,'#9e713e'); line(a,b-2,a,b+4,'#e8bd67');
+        line(a-3,b-2,a+3,b-2,'#c08d46');
+        for(const i of [-3,0,3]){
+          box(a+i,b-5,1,3,'#f8dda1');
+          if(o.lit) taperFlame(a+i,b-5,t);
+        }
+      }
     }else{
-      vial(x-17,y-16,'#437a97');
-      oval(x+1,y-12,4,2,ink); oval(x+1,y-12,3,1,'#b4a791'); box(x,y-12,3,1,'#7b543b');
+      placeSetting(x-18,y-12,true);
+      placeSetting(x-3,y-19,false);
+      placeSetting(x+1,y-11,true);
     }
     return;
   }
@@ -174,15 +292,115 @@ function prop(o,t) {
     return;
   }
   if(o.k==='chest'||o.k==='crate'){
-    timber(x,y,15,9,7);
-    poly([[x-15,y-8],[x+1,y-8],[x+3,y-3],[x-12,y-3]],'#804c2b',ink);
-    line(x-11,y-7,x-8,y-4,'#b4783e'); line(x-3,y-7,x,y-4,'#b4783e');
-    box(x-6,y-7,3,3,'#daaa52'); box(x-5,y-6,1,1,ink); return;
+    timber(x,y,15,9,6);
+    if(o.open){
+      poly([[x-14,y-12],[x+1,y-12],[x+1,y-7],[x-14,y-7]],'#614027',ink);
+      line(x-13,y-11,x,y-11,'#d09b53');
+      poly([[x-14,y-7],[x+1,y-7],[x+3,y-3],[x-12,y-3]],'#2c2422',ink);
+    }else{
+      poly([[x-15,y-8],[x-14,y-10],[x,y-10],[x+3,y-3],[x-12,y-3]],'#804c2b',ink);
+      line(x-13,y-9,x-10,y-4,'#b4783e'); line(x-4,y-9,x-1,y-4,'#b4783e');
+      if(o.k==='chest') box(x-6,y-6,3,3,'#daaa52');
+      if(o.locked) box(x-5,y-5,1,1,ink);
+    }
+    for(const i of [-11,0]){
+      line(x+i,y-3,x+i+1,y,'#4b3f32'); box(x+i,y-3,1,1,'#ae9471');
+    }
+    if(o.relicChest){
+      box(x-7,y-2,4,2,'#cdaa66');
+      box(x-6,y-3,2,1,'#f0c67a'); box(x-5,y-1,1,1,'#775032');
+      if(!o.open) box(x-6,y-7,2,1,'#f0cd83');
+      line(x-13,y-3,x+1,y-3,'#aa7841');
+      if(o.open){
+        line(x-14,y-12,x+1,y-12,'#b88848');
+        line(x-13,y-11,x-11,y-7,'#d2a457');
+        line(x-2,y-11,x,y-7,'#d2a457');
+      }
+    }
+    return;
   }
   if(o.k==='barrel'){
     oval(x,y-5,6,7,ink); oval(x,y-5,5,6,'#76502e');
     for(const i of [-3,0,3]) line(x+i,y-10,x+i,y-1,i===0?'#aa7647':'#4b3525');
     oval(x,y-11,5,3,ink); oval(x,y-11,4,2,'#aa7a4e'); line(x-2,y-11,x+2,y-11,'#57402c');
     for(const i of [3,7]) line(x-4,y-i,x+4,y-i,'#a09780');
+    if(o.tap){
+      box(x-1,y-4,4,2,'#be8d48'); box(x+2,y-5,1,4,'#e5b263');
+    }
+    return;
+  }
+  if(o.k==='banner'||o.k==='tapestry'){
+    if(o.k==='banner') line(x+5,y,x+5,y-23,'#4b3627');
+    banner(x,y,o.k==='banner'?t:0,o.red);
+    return;
+  }
+  if(o.k==='flowers'){flowerbed(x,y);return;}
+  if(o.k==='sign'||o.k==='board'){
+    const sign=o.k==='sign', dx=sign?-7:0;
+    line(x+5,y,x+5,y-25,ink); line(x+6,y,x+6,y-25,sign?'#807872':'#a37349');
+    if(sign){
+      line(x+5,y-25,x-15,y-25,'#3a3531'); line(x+3,y-24,x-4,y-19,'#5e5754');
+      for(const i of [-13,-1]) line(x+i,y-25,x+i,y-18,'#8e8675');
+    }else{
+      line(x-11,y,x-11,y-19,'#423021'); line(x-10,y,x-10,y-19,'#a37349');
+    }
+    box(x-11+dx,y-20,23-(sign?5:0),14,ink);
+    box(x-10+dx,y-19,21-(sign?5:0),12,sign?'#50372b':'#805534');
+    line(x-10+dx,y-18,x+10+dx-(sign?5:0),y-18,'#b48a55');
+    if(sign){
+      poly([[x-13,y-17],[x-5,y-17],[x-6,y-12],[x-11,y-12]],'#cc9d53','#2f2420');
+      box(x-12,y-17,6,2,'#f0d99e'); line(x-5,y-16,x-3,y-14,'#cc9d53');
+      box(x-10,y-12,1,3,'#dcad67'); box(x-12,y-10,5,1,'#bf8e4a');
+    }else for(const [a,b,w] of [[-8,-17,6],[0,-16,8],[-4,-13,6]]){
+      box(x+a,y+b,w,5,'#ddc094'); line(x+a+1,y+b+2,x+a+w-2,y+b+2,'#8f7150');
+      box(x+a+2,y+b,1,1,'#5e4937');
+    }
+    return;
+  }
+  if(o.k==='cart'){
+    timber(x,y-2,21,11,6);
+    for(const side of [-1,1]) line(x+3,y-6+side*3,x+14,y-1+side*2,'#9a754a');
+    for(const a of [-13,0]){
+      oval(x+a,y-3,5,5,'#29231f'); oval(x+a,y-3,4,4,'#ac7b45'); oval(x+a,y-3,3,3,'#453524');
+      line(x+a-3,y-3,x+a+3,y-3,'#9b714b'); line(x+a,y-6,x+a,y,'#9b714b');
+      box(x+a,y-3,1,1,'#d49d64');
+    }
+    oval(x-11,y-13,5,3,'#64472b'); oval(x-11,y-14,4,2,'#a67b51');
+    line(x-12,y-15,x-10,y-14,'#593e2b');
+    return;
+  }
+  if(o.k==='bed'){
+    timber(x,y,22,20,5);
+    poly([[x-15,y-24],[x+6,y-24],[x+6,y-17],[x-15,y-17]],'#684329',ink);
+    line(x-14,y-23,x+5,y-23,'#bd8b53');
+    box(x-13,y-21,10,5,'#d1b79b'); box(x-12,y-21,7,1,'#efdbb5');
+    box(x-14,y-15,20,10,'#a7454c');
+    for(let j=0;j<9;j+=3) for(let i=0;i<19;i+=3) {
+      box(x-13+i,y-15+j,2,2,(i+j)%2?'#d08269':'#78516c');
+    }
+    box(x-13,y-5,19,2,'#d4ad73'); return;
+  }
+  if(o.k==='bar'){
+    timber(x,y,41,10,8);
+    line(x-27,y-7,x+11,y-7,'#c18a54');
+    for(let i=-25;i<=10;i+=7) box(x+i,y-6,1,3,'#543620');
+    for(const i of [-20,-4]) placeSetting(x+i,y-13,false);
+    vial(x+8,y-11,'#628866'); return;
+  }
+  if(o.k==='cauldron'){
+    oval(x,y-1,8,2,'#211b18');
+    for(const i of [-4,4]) line(x+i,y-4,x+i,y,'#635345');
+    oval(x,y-6,9,5,'#231f20'); oval(x-1,y-6,7,4,'#444143');
+    line(x-7,y-6,x-5,y-3,'#71635a');
+    oval(x,y-10,9,3,'#938174'); oval(x,y-10,7,2,'#322826');
+    oval(x,y-10,6,1,o.source.lit?'#85613b':'#494032');
+    if(o.source.lit) {
+      box(x-3,y-2,7,1,'#923f27');
+      box(x-1,y-2,2,1,'#e68a39');
+    }
+    if(o.source.lit) for(let i=0;i<4;i++){
+      const age=(Math.floor(t/130)+i*3)%12,a=x+hash(i,1)%10-5;
+      box(a,age<3?y-10:y-11-age,age<3?2:1,1,age<3?'#d1ae62':'rgba(206,194,176,.5)');
+    }
   }
 }

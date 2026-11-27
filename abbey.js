@@ -3,11 +3,12 @@ const surface = (width, height) => Object.assign(document.createElement('canvas'
 const screen = document.querySelector('canvas');
 const buffer = surface(400, 250);
 let g = buffer.getContext('2d');
+g.imageSmoothingEnabled = false;
 const ink = '#000000';
 const W = 900, H = 640;
 const houses = [
   {x:357, y:245, w:131, h:91, name:'Rose Chapel', chapel:true},
-  {x:551, y:288, w:124, h:91, name:'Pilgrim Inn'}
+  {x:551, y:288, w:124, h:91, name:'Pilgrim Inn', chapel:false}
 ];
 for (const b of houses) {
   b.door = {k:'door', x:b.x + Math.floor(b.w / 2), y:b.y + b.h, b, open:false};
@@ -152,7 +153,9 @@ function stoneFace(projectPixel, w, h, side = false) {
       const joint = (i + (row%2)*6) % 12, n = hash(i,j), slab = hash(Math.floor((i+row%2*6)/12),row);
       const shade = slab%26 - 13 + n%15 - 7;
       const edge = j%5===0 || joint===0 ? -27 : (j%5===1 || joint===1 ? 13 : j%5===4 ? -10 : 0);
-      const color = i===0 || i===w || j===0 || j===h ? ink :
+      const damp = j>h*.54 && (j%5<=1 || joint<=1) && slab%4===0;
+      const color = i===0 || i===w || j===0 || j===h ? ink : damp ?
+        `rgb(${58+n%24},${65+n%19},${35+n%16})` :
         `rgb(${palette[0]+shade+edge},${palette[1]+shade+edge},${palette[2]+shade+edge})`;
       box(...projectPixel(i,j),1,1,color);
     }
@@ -178,17 +181,33 @@ function arch(x,y,w,h,color,outline=ink) {
 }
 function windowLight(x,y,z,vertical=false,chapel=true) {
   for(let j=0;j<17;j++) {
-    const row = Math.min(j,16-j), half = Math.min(4,row+1);
+    const half = Math.min(5,j+1,17-j);
     for(let i=-half;i<=half;i++) {
       const [a,b] = project(x+(vertical?0:i),y+(vertical?i:0),z+16-j);
-      const edge = j===0||j===16||Math.abs(i)===half;
-      const color = edge?'#28221b':i===0||j===8?'#685440':
-        chapel?(j<8?(i<0?'#6683b4':'#87454c'):(i<0?'#b68543':'#466697')):(i<0?'#f4bf63':'#a56b35');
+      const r=Math.abs(i), edge=j===0||j===16||r===half;
+      const lead=i===0||j===8||(chapel&&(r+Math.abs(j-5)===3||r+Math.abs(j-12)===3));
+      const glass=chapel?['#586fb2','#608c9f','#ab5261','#ab7847','#527b9e','#c39157'][(Math.floor(j/5)*2+Number(i>0))%6]:
+        (i<0?'#e7bd71':'#b67d3e');
+      const color=edge?'#302822':lead?'#9a865f':glass;
       box(a,b,1,1,color);
     }
   }
   const [a,b]=project(x,y,z);
   line(a-(vertical?0:5),b-(vertical?5:0),a+(vertical?0:5),b+(vertical?5:0),'#d2c29d');
+}
+function ivy(x,y,height,seed) {
+  let last=[x,y];
+  for(let j=1;j<height;j++){
+    const nx=x-j+Math.round(Math.sin(j/4+seed)*3), ny=y-j;
+    line(...last,nx,ny,'#3e4021');
+    last=[nx,ny];
+    const n=hash(x,j,seed);
+    if(n%5===0) continue;
+    const dx=(n%2?1:-1)*(1+n%4), dy=n%3;
+    line(nx,ny,nx+dx,ny-dy,'#434a24');
+    oval(nx+dx,ny-dy,2,1,['#38441f','#4c582a','#637139','#7d8147'][n%4]);
+    if(n%3===0) box(nx+dx,ny-dy-1,1,1,'#93934d');
+  }
 }
 function roof(b,x,y) {
   const w=b.w, d=b.h, low=25, ridge=46;
@@ -262,12 +281,32 @@ for(const b of houses){
     wall(x,f-7,b.w,24,false,7);
     for(const i of [24,b.w-19]) windowLight(x+i,f,4,false,b.chapel);
     for(const i of [29,62]) windowLight(x+b.w,y+i,5,true,b.chapel);
+    for(const i of [9,44,b.w-7]) ivy(x+i,f+1,15+hash(i,f)%8,i);
+    for(const i of [18,48,80]) ivy(x+b.w,y+i,12+hash(x,i)%9,i);
+    const [a,e]=project(x,f,24);
+    box(a,e,b.w,3,'#422d22');
+    box(a,e,b.w,1,'#9e7650');
+    for(let i=3;i<b.w;i+=11){
+      poly([[a+i,e+1],[a+i+5,e+1],[a+i+5,e+4],[a+i+3,e+6],[a+i+2,e+6]],'#715035','#352820');
+      box(a+i+2,e+2,1,2,'#b48a5b');
+    }
     roof(b,x,y);
     if(!b.chapel) {
-      wall(x+19,y+17,10,49,false,9);
-      wall(x+17,y+16,13,50,false,11);
-      const [a,k]=project(x+20,y+19,50);
-      box(a,k,7,5,'#1e1917'); box(a+1,k+1,5,2,'#111013');
+      const [sx,sy]=project(x+95,y+32,39);
+      poly([[sx-2,sy-10],[sx+8,sy-10],[sx+12,sy+5],[sx+2,sy+5]],'#8b7e6f',ink);
+      poly([[sx+8,sy-10],[sx+12,sy-13],[sx+16,sy+1],[sx+12,sy+5]],'#655950',ink);
+      for(let j=0;j<3;j++){
+        const a=sx-1+j,b=sy-6+j*4;
+        line(a,b,a+9,b,'#5a4d44'); line(a+1,b+1,a+8,b+1,'#ad9b81');
+        box(a+2+j%2*3,b-2,1,2,'#6a5d53');
+        line(a+10,b,a+13,b-3,'#463b35');
+      }
+      poly([[sx-5,sy-12],[sx+7,sy-12],[sx+11,sy-17],[sx+16,sy-16],[sx+16,sy-14],
+        [sx+11,sy-8],[sx-4,sy-8]],'#77695d',ink);
+      poly([[sx-5,sy-12],[sx,sy-17],[sx+15,sy-17],[sx+10,sy-12]],'#ad9b80',ink);
+      line(sx-4,sy-12,sx+9,sy-12,'#d3ba92');
+      poly([[sx,sy-13],[sx+3,sy-16],[sx+10,sy-16],[sx+7,sy-13]],'#191619','#5d5147');
+      b.smoke=[b.x+sx-84+5,b.y+sy-76-15];
     }
     gable(x+Math.floor(b.w/2)-16,f,b.chapel);
     for(const i of [-11,11]) wall(x+Math.floor(b.w/2)+i-4,f-2,5,21,false,5);
@@ -309,8 +348,26 @@ function carpet(x,y,w,h,red=false) {
 for(const b of houses) {
   b.rugs=art(b.w,b.h,()=>{
     if(b.chapel) {
+      box(0,0,b.w,b.h,'#534e46');
+      for(let y=0;y<b.h;y+=8) for(let x=y%16===0?0:-8;x<b.w;x+=16){
+        const n=hash(x,y), s=109+n%22;
+        const left=Math.max(0,x+1), right=Math.min(b.w,x+15), h=Math.min(7,b.h-y);
+        box(left,y,right-left,h,`rgb(${s},${s-4},${s-12})`);
+        box(left,y,right-left,1,`rgb(${s+26},${s+21},${s+8})`);
+        for(let j=1;j<h;j++) for(let i=left;i<right;i++){
+          if(hash(i,y+j)%5===0) box(i,y+j,1,1,'rgba(42,36,32,.19)');
+        }
+        if(n%4===0) line(left+2,y+2,Math.min(right-1,left+5),y+4,'#80766b');
+      }
       carpet(20,10,90,27);
       carpet(50,34,31,52);
+      for(const [x,y,c] of [[25,28,'#af84ac'],[56,26,'#dab176'],[95,26,'#738fcb'],[30,56,'#7e90c3']]){
+        for(let j=0;j<15;j++) for(let i=0;i<11;i++){
+          if((i-5)**2/25+(j-7)**2/52>1 || hash(i,j)%11===0) continue;
+          if(i===5||j===7) continue;
+          box(x+i+j*.65,y+j,1,1,c+'55');
+        }
+      }
     } else {
       carpet(27,23,69,49,true);
       carpet(52,59,24,27,true);
