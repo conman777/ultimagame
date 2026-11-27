@@ -38,6 +38,9 @@ function clockEmblem(x,y){
 }
 
 function schedule(o){
+  if(o.shifts) return o.shifts[phaseAt(state.time)];
+  if(o.role==='ranger') return [o.b,null,state.companion ?
+    'Ready when you are, Wayfarer.' : 'The bandits have closed the old pilgrim road. We could travel together.'];
   const t=state.time, morning=t>=6&&t<10;
   if(o===monk){
     if(t>=10&&t<17) return [null,o.patrol,'Good day, pilgrim. The cloister garden asks for tending.'];

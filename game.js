@@ -5,6 +5,13 @@ let cameraX=0,cameraY=0,playerWalk=0,overlay=null,selected=-1,inventoryMessage='
 let path=[],speech=null,notice=null,visible=[],clock=0,last=0,drag=null,ignoreClick=false,pending=null;
 let tradeMode='buy', tradePage=0, resetPending=false;
 let trader=null,stepDistance=0;
+let packMember='wayfarer', chronicleAct=1;
+const surfaces={
+  court:{terrain,buildings:houses,objects},
+  briarwood,thornwatch
+};
+function roomAt(zone,x,y){return surfaces[zone]?.buildings.find(b=>inside(b,x,y));}
+function paperdollMember(){return packMember==='sera'&&state.companion||player;}
 const drops=[];
 
 function add(k,x,y,extra={}) {
@@ -102,7 +109,10 @@ add('pillar',331,326,{rx:4,ry:4});
 add('pillar',352,325,{rx:4,ry:4});
 add('pillar',465,423,{rx:4,ry:4,height:11});
 add('pillar',391,423,{rx:4,ry:4,height:11});
-const eastGate=add('east-gate',698,382,{id:'east-road',pick:[-17,-23,24,49]});
+const eastGate=add('east-gate',698,382,{
+  id:'east-road',destination:'briarwood',arrival:[58,briarLane(58)],
+  label:'EAST ROAD',pick:[-43,-36,62,58]
+});
 
 const treesInTown=[
   [324,314,0],[351,294,1],[374,250,3],[511,287,0],[539,282,1],[567,243,2],
@@ -137,7 +147,7 @@ const monk=add('folk',350,357,{role:'monk',name:'Brother Oren',
       state.quests.silver_thorn='complete';
       gainXP(15); player.hp=player.maxHp;
       return 'The Silver Thorn! Take the Blessed Blade. The bell rings for thee. Tell Vale the abbey is safe.';
-    },reagents:()=>openTrade(monk)},
+    },reagents:()=>openTrade(monk),orders:revealConspiracy},
   patrol:[[348,357],[365,362],[363,377],[348,368]],pace:8,
   indoorPatrol:[[423,292],[430,293],[438,288],[430,290]]});
 const guard=add('folk',532,365,{role:'guard',name:'Warden Vale',
@@ -175,7 +185,7 @@ for(const [id,item,x,y] of [['crypt-ash','Ash',84,164],['crypt-nightshade','Nigh
   ['crypt-ginseng','Ginseng',268,190],['crypt-garlic','Garlic',169,110],['crypt-arrows','Arrows',65,179]]){
   cryptObjects.push({k:'item',id,item,x,y,amount:item==='Arrows'?8:1});
 }
-for(const [list,prefix] of [[objects,'court'],[cryptObjects,'crypt']]){
+for(const [list,prefix] of [...Object.entries(surfaces).map(([name,zone])=>[zone.objects,name]),[cryptObjects,'crypt']]){
   list.forEach((o,i)=>{
     o.id??=prefix+'-'+i;
     if(o.k==='door'||o.k==='chest') persistToggle(o,'open',false);
@@ -189,53 +199,61 @@ function persistToggle(o,key,initial){
     set:value=>{state.flags[key][o.id]=value;}
   });
 }
-Object.defineProperty(reliquary,'locked',{get:()=>!reliquary.open});
+for(const chest of [reliquary,ordersChest]){
+  Object.defineProperty(chest,'locked',{get:()=>!chest.open});
+}
 function addDrop(item,x,y,extra={}){
   const data={id:'drop-'+state.flags.nextDrop++,item,x,y,zone:state.zone,...extra};
   state.flags.dropped.push(data);
   drops.push(dropObject(data));
 }
 function dropObject(data){
-  return {...data,k:'item',b:data.zone==='court'?houses.find(h=>inside(h,data.x,data.y)):null};
+  return {...data,k:'item',b:roomAt(data.zone,data.x,data.y)};
 }
 function restoreGame(saved){
   state=saved;player=state.player;bag=state.bag;playerWalk=0;
   drops.splice(0,drops.length,...saved.flags.dropped.map(dropObject));
   visible=[];path=[];speech=null;notice=null;pending=null;
   sky=[...dayPhases[phaseAt(state.time)].tint];patrolTime=0;manaRest=0;stepDistance=0;
-  setOverlay(null);keys.clear(); resetCombat();
+  setOverlay(null);keys.clear();resetCombat();resetCompanion();
+  chronicleAct=1;packMember='wayfarer';
   syncSound();
 }
 function changeZone(zone,x,y){
   state.zone=zone;player.x=x;player.y=y;player.dir=0;playerWalk=0;
   player.combatMode=false;pending=null;path=[];speech=null;notice=null;visible=[];
-  engagement=null;effects=[];slash=null;projectiles=[];sparks=[];stepDistance=0;
+  resetCombat();resetCompanion(zone,x,y);stepDistance=0;
 }
 function rescue(){
   changeZone('court',bed.x+12,bed.y+3);
   player.hp=Math.ceil(player.maxHp/2);
-  keys.clear();resetCombat();
-  speech={o:host,msg:'Easy now. I found thee at the chapel stairs. Rest here until thy strength returns.'};
+  keys.clear();
+  speech={o:host,msg:'Easy now. We brought thee back to the inn. Rest here until thy strength returns.'};
 }
 
-const solids=objects.filter(o=>o.rx||o.solid);
+for(const zone of Object.values(surfaces)){
+  zone.solids=zone.objects.filter(o=>o.rx||o.solid);
+  zone.portals=zone.objects.filter(o=>o.destination);
+}
 function blocked(x,y) {
   if(state.zone==='crypt') return cryptBlocked(x,y);
-  if(!state.flags.open['east-road']&&Math.abs(x-eastGate.x)<4&&Math.abs(y-eastGate.y)<18) return true;
+  const zone=surfaces[state.zone];
+  if(state.zone==='court'&&!state.flags.open['east-road']&&Math.abs(x-eastGate.x)<4&&Math.abs(y-eastGate.y)<18) return true;
+  if(zone.blocked?.(x,y)) return true;
   if(x<8||y<8||x>W-8||y>H-8) return true;
-  for(const b of houses){
+  for(const b of zone.buildings){
     const u=x-b.x,v=y-b.y;
     if(u<0||u>b.w||v<0||v>b.h+1) continue;
     if(u<6||u>b.w-6||v<6) return true;
     if(v>b.h-5&&(Math.abs(x-b.door.x)>7||!b.door.open)) return true;
   }
-  return solids.some(o=>o.solid
+  return zone.solids.some(o=>o.solid
     ? x>=o.solid[0]&&y>=o.solid[1]&&x<=o.solid[2]&&y<=o.solid[3]
     : Math.abs(x-o.x)<o.rx&&y>o.y-o.ry&&y<o.y+2);
 }
-function route(x,y) {
+function findRoute(x,y,actor) {
   const unit=4, cols=Math.ceil((state.zone==='crypt'?400:W)/unit), rows=Math.ceil((state.zone==='crypt'?250:H)/unit);
-  const start=Math.round(player.x/unit)+cols*Math.round(player.y/unit);
+  const start=Math.round(actor.x/unit)+cols*Math.round(actor.y/unit);
   const prev=new Int32Array(cols*rows).fill(-2), queue=[start];
   prev[start]=-1;
   let best=start,distance=Infinity;
@@ -251,9 +269,28 @@ function route(x,y) {
       prev[i]=n; queue.push(i);
     }
   }
-  path=[];
-  for(let n=best;n!==start;n=prev[n]) path.push([(n%cols)*unit,Math.floor(n/cols)*unit]);
-  path.reverse();
+  const route=[];
+  for(let n=best;n!==start;n=prev[n]) route.push([(n%cols)*unit,Math.floor(n/cols)*unit]);
+  return route.reverse();
+}
+function route(x,y){path=findRoute(x,y,player);}
+function useRoad(o){
+  if(o===eastGate&&!state.flags.open['east-road']){
+    toast('The east road is barred until Warden Vale opens it.',o);
+    return;
+  }
+  const {destination,arrival}=o;
+  changeZone(destination,...arrival);
+  if(destination==='briarwood'&&state.quests.briarwood_road==='hidden'){
+    state.quests.briarwood_road='active';
+    state.quests.watchtower='active';
+  }
+  if(destination==='thornwatch'){
+    state.flags.dialogue.thornwatchReached=true;
+    updateRoadQuest();
+  }
+  sound('doorOpen');
+  toast({court:"Pilgrim's Court",briarwood:'Briarwood Road',thornwatch:'Thornwatch Hamlet'}[destination],player);
 }
 function setDirection(o,dx,dy) {
   o.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:3):(dy<0?1:0);
@@ -278,9 +315,15 @@ function walk(dt) {
   const oldX=player.x,oldY=player.y;
   if(!blocked(x,player.y)) player.x=x;
   if(!blocked(player.x,y)) player.y=y;
+  const crossing=surfaces[state.zone]?.portals.find(o=>
+    Math.abs(player.x-o.x)<(o===eastGate?14:8)&&Math.abs(player.y-o.y)<(o===eastGate?17:13));
+  if(crossing){
+    if(crossing!==eastGate||state.flags.open['east-road']||!notice||notice.until<clock) useRoad(crossing);
+    if(crossing!==eastGate||state.flags.open['east-road']) return;
+  }
   stepDistance+=Math.hypot(player.x-oldX,player.y-oldY);
   if(stepDistance>=12){
-    sound(state.zone==='crypt'?'stone':inside(inn,player.x,player.y)?'wood':'cobble');
+    sound(state.zone==='crypt'?'stone':roomAt(state.zone,player.x,player.y)||state.zone==='briarwood'&&onBridge(player.x,player.y)?'wood':'cobble');
     stepDistance-=12;
   }
   setDirection(player,dx,dy);
@@ -320,7 +363,7 @@ function nightShade(w,h,active) {
     const flicker=Math.sin(clock/131+o.x)*.035;
     return [o.x-(o.k==='item'?0:5),o.y-offset,o.light,(.97+flicker)*lampGlow,.64,o.k==='torch'?.71:.84];
   });
-  for(const b of state.zone==='court'?houses:[]) {
+  for(const b of surfaces[state.zone]?.buildings||[]) {
     if(b===active||b.x>cameraX+w+80||b.x+b.w<cameraX-80) continue;
     for(const i of [24,b.w-19]){
       lamps.push([b.x+i-7,b.y+b.h-11,13,.91*glow,1,.85]);
@@ -398,13 +441,16 @@ function drawEastGate(o){
     line(x-15,y+a-16,x+1+b,y+a+b,'#867560');
   }
   line(x-12,y-26,x-12,y+1,'#605745');
+  roadBoard(x-19,y-28,o.label);
 }
 function drawCrypt(){
   g.drawImage(cryptFloor,0,0);
-  visible=[...cryptObjects.filter(o=>!state.flags.collected[o.id]),...drops.filter(o=>o.zone==='crypt'),...enemies.filter(o=>o.hp)];
+  visible=[...cryptObjects.filter(o=>!state.flags.collected[o.id]),...drops.filter(o=>o.zone==='crypt'),
+    ...enemies.filter(o=>o.hp),...(companionActor()?[companionSprite]:[])];
   const layers=[...visible,{...player,k:'hero',walk:playerWalk}].sort((a,b)=>a.y-b.y);
   for(const o of layers) {
     if(o.k==='enemy') enemyArt(o);
+    else if(o===companionSprite) drawCompanion(o);
     else cryptProp(o,clock);
   }
   g.drawImage(cryptRim,0,0);
@@ -412,15 +458,18 @@ function drawCrypt(){
 function drawScene(active,w,h) {
   g.save();
   g.translate(-cameraX,-cameraY);
-  g.drawImage(terrain,0,0);
+  const zone=surfaces[state.zone], ally=companionActor();
+  g.drawImage(zone.terrain,0,0);
+  if(zone===briarwood) drawBrook(clock);
   if(active){
     g.drawImage(active.rugs,active.x,active.y);
     g.drawImage(active.back,active.x-23,active.y-23);
   }
-  visible=[...objects,...drops.filter(o=>o.zone==='court')].filter(o=>!state.flags.collected[o.id]&&(!o.facade||o.facade!==active)&&(!o.b||o.b===active||o.k==='door')&&
+  visible=[...zone.objects.filter(o=>o!==sera||!state.companion),...drops.filter(o=>o.zone===state.zone),
+    ...enemies.filter(o=>o.hp),...(ally?[ally]:[])].filter(o=>!state.flags.collected[o.id]&&(!o.facade||o.facade!==active)&&(!o.b||o.b===active||o.k==='door')&&
     o.x>=cameraX-100&&o.x<=cameraX+w+70&&o.y>=cameraY-20&&o.y<=cameraY+h+77);
   const layers=[...visible,{...player,k:'hero',walk:playerWalk}];
-  for(const b of houses){
+  for(const b of zone.buildings){
     if(b.x>cameraX+w+90||b.x+b.w<cameraX-40) continue;
     layers.push({b,k:b===active?'front':'roof',y:b.y+b.h,depth:b.y+b.h-.1});
   }
@@ -433,6 +482,9 @@ function drawScene(active,w,h) {
     else if(o.k==='front') g.drawImage(o.b.front,o.b.x-8,o.b.y-5);
     else if(o.k==='door') door(o,o.b===active);
     else if(o.k==='east-gate') drawEastGate(o);
+    else if(o.k==='enemy') enemyArt(o);
+    else if(o===ally) drawCompanion(o);
+    else if(drawActTwoProp(o,clock)||drawHamletProp(o,clock)) continue;
     else if(o===trapdoor) cryptProp(o,clock);
     else prop(o,clock);
   }
@@ -448,10 +500,10 @@ function frame(now){
     const {run}=pending;
     pending=null;path=[];run();
   }
-  if(!overlay&&!speech){updateMagic(dt);updateProjectiles(dt);updateCombat(dt);}
+  if(!overlay&&!speech){updateMagic(dt);updateProjectiles(dt);updateCombat(dt);updateCompanion(dt);}
   updateSound();
   const underground=state.zone==='crypt';
-  const active=underground?null:houses.find(b=>inside(b,player.x,player.y));
+  const active=roomAt(state.zone,player.x,player.y);
   const w=400,h=250;
   const anchorX=active?(active.x+active.w/2+(overlay==='pack'?91:overlay==='trade'?69:12)):player.x-11;
   const anchorY=active?(active.y+active.h/2-3):player.y-53;
@@ -459,11 +511,12 @@ function frame(now){
   cameraY=underground?0:Math.max(0,Math.min(H-h,Math.round(anchorY-h/2)));
   if(underground) drawCrypt();
   else{
-    for(const o of [monk,guard,host]) followPatrol(o,patrolTime);
+    const residents=state.zone==='court'?[monk,guard,host]:state.zone==='thornwatch'?[garrick,elira]:[];
+    for(const o of residents) followPatrol(o,patrolTime);
     drawScene(active,w,h);
   }
   if(underground||sky[3]>.5||state.lightRemaining>0||projectiles.some(p=>p.kind==='fire')) nightShade(w,h,active);
-  if(!underground){
+  if(state.zone==='court'){
     g.save();g.translate(-cameraX,-cameraY);ambient(active);g.restore();
   }
   drawMagicAura();
@@ -502,20 +555,24 @@ function togglePack(){setOverlay(overlay==='pack'?null:'pack');}
 function toggleChronicle(){setOverlay(overlay==='chronicle'?null:'chronicle');}
 function openTrade(o){trader=o;tradeMode='buy';tradePage=0;setOverlay('trade');}
 function useItem(){
+  const member=paperdollMember();
   const id=bag[selected], item=items[id];
   if(!item) return;
   if(item.slot){
-    const previous=player.equip[item.slot];
-    player.equip[item.slot]=id;
+    const previous=member.equip[item.slot];
+    member.equip[item.slot]=id;
     if(previous) bag.splice(selected,1,previous);
     else bag.splice(selected,1);
     inventoryMessage=id+' equipped.';
-  }else if(item.heal){
-    if(player.hp===player.maxHp&&(!item.mana||player.mp===player.maxMp)){
-      inventoryMessage=item.mana?'Health and mana are full.':'Health is full.';return;
-    }
-    player.hp=Math.min(player.maxHp,player.hp+item.heal);
-    if(item.mana) player.mp=Math.min(player.maxMp,player.mp+item.mana);
+  }else if(item.spell!==undefined){
+    if(!learnSpell(item.spell)) return;
+    bag.splice(selected,1);
+  }else if(item.heal||item.mana){
+    const heals=item.heal&&member.hp<member.maxHp;
+    const restores=item.mana&&member===player&&player.mp<player.maxMp;
+    if(!heals&&!restores){inventoryMessage='Nothing to restore.';return;}
+    if(heals) member.hp=Math.min(member.maxHp,member.hp+item.heal);
+    if(restores) player.mp=Math.min(player.maxMp,player.mp+item.mana);
     sound(item.mana?'potion':'bread');
     bag.splice(selected,1);
     inventoryMessage=itemName(id)+' used.';
@@ -523,15 +580,15 @@ function useItem(){
   selected=-1;
 }
 function unequip(slot){
-  const id=player.equip[slot];
+  const member=paperdollMember(), id=member.equip[slot];
   if(!id) return;
-  bag.push(id);player.equip[slot]=null;
+  bag.push(id);member.equip[slot]=null;
   selected=bag.length-1;inventoryMessage=id+' removed.';
 }
 function dropItem(){
   const item=bag[selected];
   if(!item) return;
-  const active=x=>state.zone==='court'?houses.find(b=>inside(b,...x)):null;
+  const active=x=>roomAt(state.zone,...x);
   const room=active([player.x,player.y]);
   const spots=[[8,9],[-8,9],[15,1],[-15,1],[0,7]];
   const [dx,dy]=spots.find(([dx,dy])=>{
@@ -550,7 +607,7 @@ function pointer(e){
   mouse.shown=e.pointerType!=='touch';
 }
 function bounds(o){
-  let shape=o.pick||propBounds[o.k];
+  let shape=o.pick||propBounds[o.k]||[-14,-21,26,24];
   if(o.k==='item'){
     const w={Gold:7,Potion:5,Candle:4,Book:9,Bread:7}[o.item]??8;
     shape=[-w,-(o.z||0)-12,w*2+1,15];
@@ -618,7 +675,7 @@ function takeLoot(o){
   }
   receiveItem(o.item,o.amount);
   sound('item');
-  toast(items[o.item].ammo?o.amount+' arrows taken.':itemName(o.item)+' taken.',o);
+  toast(items[o.item].ammo?(o.amount??items[o.item].ammo)+' arrows taken.':itemName(o.item)+' taken.',o);
 }
 function openReliquary(magic=false){
   reliquary.open=true;
@@ -630,6 +687,7 @@ function openReliquary(magic=false){
   toast('Crypt Key and parchment taken.',reliquary);
 }
 function interact(o){
+  if(o.destination){useRoad(o);return;}
   if(o.k==='door'){
     if(o.open&&Math.abs(player.x-o.x)<=8&&Math.abs(player.y-o.y)<6) return;
     o.open=!o.open;path=[];
@@ -638,6 +696,7 @@ function interact(o){
   }else if(o.k==='folk'){
     path=[];notice=null;
     state.flags.dialogue[o.role+'Met']=true;
+    if(o.role==='ranger'){state.flags.dialogue.seraMet=true;updateRoadQuest();}
     if(o===guard&&state.quests.chapel_crypt==='hidden') state.quests.chapel_crypt='active';
     speech={o,msg:o===guard&&state.quests.silver_thorn==='complete'
       ?'The Thorn is home! Ask me about the east road.':schedule(o)[2]};
@@ -678,6 +737,13 @@ function interact(o){
       bag.push('Kite Shield');player.gold+=9;
       toast('Kite Shield and 9 gold taken.',o);
     }
+  }else if(o===ordersChest){
+    if(o.open){toast('The chest is empty.',o);return;}
+    if(!state.flags.defeated['bandit-captain']){toast('The Captain guards the Sealed Orders.',o);return;}
+    o.open=true;receiveItem('Sealed Orders');sound('unlock');
+    state.quests.watchtower='complete';
+    state.quests.conspiracy='active';
+    toast('Sealed Orders taken.',o);
   }else if(o.k==='chest'){
     o.open=!o.open;
     sound(o.open?'doorOpen':'doorClose');
@@ -685,15 +751,15 @@ function interact(o){
   }else if(o===bed){
     state.time=6;
     player.hp=player.maxHp;player.mp=player.maxMp;manaRest=0;player.combatMode=false;
+    if(state.companion) state.companion.hp=state.companion.maxHp;
     toast('You rest until dawn. Health and mana restored.',o);
-  }else if(o===eastGate) toast(state.flags.open['east-road']?'The east road is open.':'Barred by order of Warden Vale.',o);
-  else if(o.light&&o.k!=='altar'){
+  }else if(o.light&&o.k!=='altar'){
     o.lit=!o.lit;
     sound('flame');
     const name=o.fixture?'The candle':o.k==='hearth'?'The hearth':state.zone==='crypt'?'The sconce':'The brazier';
     toast(name+(o.lit?' is lit.':' goes dark.'),o);
   }else toast((o.k==='cauldron'&&!o.source.lit?'a kettle of cooling broth':propNames[o.k])||
-    (o.k==='web'?'An old cobweb.':o.k==='sarcophagus'?'A stone sarcophagus.':'The bones of a pilgrim.'),o);
+    (o.k==='shrine'?'Runes of the Order of the Thorn.':o.k==='rack'?'A rack of weapons.':o.k==='web'?'An old cobweb.':o.k==='sarcophagus'?'A stone sarcophagus.':'The bones of a pilgrim.'),o);
 }
 screen.addEventListener('click',e=>{
   pointer(e);
@@ -715,7 +781,8 @@ screen.addEventListener('click',e=>{
   if(o?.k!=='folk') speech=null;
   pending=null;engagement=null;path=[];
   if(o) {
-    if((o===trapdoor||state.zone==='crypt'&&['item','lever','stairs','chest','torch'].includes(o.k))&&
+    if((o.destination||o===trapdoor||o===ordersChest||
+      (state.zone==='crypt'||state.zone==='briarwood')&&['item','lever','stairs','chest','torch'].includes(o.k))&&
       Math.hypot(o.x-player.x,o.y-player.y)>=15){
       pending={x:o.x,y:o.y,run:()=>interact(o)};
       route(o.x,o.y);
@@ -733,7 +800,7 @@ addEventListener('keydown',e=>{
   if(key==='b') togglePack();
   if(key==='j') toggleChronicle();
   if(key==='m') toggleSpellbook();
-  if(/^[1-4]$/.test(key)&&!overlay) castSpell(Number(key)-1);
+  if(/^[1-6]$/.test(key)&&!overlay) castSpell(Number(key)-1);
   if(key==='c') toggleCombat();
   if(key===' '&&player.combatMode&&!overlay){path=[];pending=null;strike(engagement);}
   if(key==='l'&&!overlay&&!speech) cycleDay();

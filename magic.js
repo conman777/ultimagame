@@ -3,13 +3,24 @@ const spells=[
   {words:'In Lor', name:'Light', mp:3, cost:['Ash'], note:'Golden light for 60 seconds.'},
   {words:'An Mani', name:'Heal', mp:4, cost:['Garlic','Ginseng'], note:'Restores 14 health.'},
   {words:'Vas Flam', name:'Firebolt', mp:5, cost:['Ash','Nightshade'], note:'Hurls a bolt of living flame.'},
-  {words:'An Ex Por', name:'Unlock', mp:4, cost:['Ash','Garlic'], note:'Unseals a nearby lock.'}
+  {words:'An Ex Por', name:'Unlock', mp:4, cost:['Ash','Garlic'], note:'Unseals a nearby lock.'},
+  {words:'In Vas Mani',name:'Greater Heal',mp:8,cost:['Garlic','Ginseng','Ash'],note:'Fully heals the party nearby.'},
+  {words:'Kal Vas Flam',name:'Flame Nova',mp:10,cost:['Ash','Nightshade','Ginseng'],note:'Heavy fire damage around you.'}
 ];
-let manaRest=0;
+let manaRest=0, runePage=0;
+function knowsSpell(i){return i<4||state.unlockedSpells.includes(i);}
+function learnSpell(i){
+  if(knowsSpell(i)){inventoryMessage='Already learned.';return false;}
+  state.unlockedSpells.push(i);
+  runePage=1;
+  inventoryMessage=spells[i].words+' learned.';
+  sound('spell');
+  return true;
+}
 
 function updateMagic(dt){
   state.lightRemaining=Math.max(0,state.lightRemaining-dt);
-  const inDanger=state.zone==='crypt'&&enemies.some(o=>o.hp&&(o.wind||
+  const inDanger=enemies.some(o=>o.hp&&(o.wind||
     Math.hypot(o.x-player.x,o.y-player.y)<38&&!blocked((o.x+player.x)/2,(o.y+player.y)/2)));
   if(player.combatMode||inDanger||player.mp>=player.maxMp){manaRest=0;return;}
   manaRest+=dt;
@@ -32,7 +43,8 @@ function drawMagicAura(){
 function castSpell(index){
   const fromBook=overlay==='spells';
   const spell=spells[index];
-  if(speech||overlay&&overlay!=='spells') return;
+  if(!spell||speech||overlay&&overlay!=='spells') return;
+  if(!knowsSpell(index)){toast('Learn this rune from Elira in Thornwatch.',player);return;}
   if(player.mp<spell.mp){toast('Not enough mana.',player);return;}
   const missing=spell.cost.find(id=>!state.reagents[items[id].reagent]);
   if(missing){toast('Need '+itemName(missing)+'.',player);return;}
@@ -42,7 +54,9 @@ function castSpell(index){
       .sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];
   }
   if(index===3&&!lock){toast('No sealed lock nearby.',player);return;}
-  if(index===1&&player.hp===player.maxHp){toast('Health is full.',player);return;}
+  if((index===1||index===4)&&partyHere().every(o=>o.hp===o.maxHp)){
+    toast('Health is full.',player);return;
+  }
   if(overlay) setOverlay(null);
   notice=null;
   player.mp-=spell.mp;
@@ -52,14 +66,25 @@ function castSpell(index){
   if(index===0){
     state.lightRemaining=60;
     burst(player.x,player.y-15,'gold');
-  }else if(index===1){
-    player.hp=Math.min(player.maxHp,player.hp+14);
-    burst(player.x,player.y-8,'gold',23);
+  }else if(index===1||index===4){
+    const healing=index===4?Infinity:14;
+    player.hp=Math.min(player.maxHp,player.hp+healing);
+    healCompanion(healing);
+    for(const member of partyHere()) burst(member.x,member.y-8,'gold',23);
     sound('heal');
   }else if(index===2){
     const [x,y]=aim(null,!fromBook);
     launch('fire',x,y,8+player.level*2);
     sound('fire');
+  }else if(index===5){
+    burst(player.x,player.y-11,'fire',52);
+    for(const enemy of enemies){
+      if(!enemy.hp||enemy.b!==roomAt(state.zone,player.x,player.y)||
+        Math.hypot(enemy.x-player.x,enemy.y-player.y)>65||!clearShot(enemy)) continue;
+      damageEnemy(enemy,20+player.level*3);
+      burst(enemy.x,enemy.y-11,'fire',22);
+    }
+    sound('burst');
   }else{
     if(lock===reliquary) openReliquary(true);
     else{
@@ -111,7 +136,9 @@ const sigils=[
   [[0,-7],[2,-2],[7,0],[2,2],[0,7],[-2,2],[-7,0],[-2,-2],[0,-7]],
   [[-6,-2],[-2,-6],[0,-3],[2,-6],[6,-2],[0,6],[-6,-2],[6,-2]],
   [[0,-7],[1,-2],[4,-4],[6,2],[2,6],[-3,6],[-6,2],[-3,-3],[-2,0],[0,-7]],
-  [[-1,-7],[5,-3],[1,1],[-5,-3],[-1,-7],[-1,6],[4,6],[4,3]]
+  [[-1,-7],[5,-3],[1,1],[-5,-3],[-1,-7],[-1,6],[4,6],[4,3]],
+  [[0,-8],[0,8],[-2,2],[-7,0],[-2,-2],[0,-8],[2,-2],[7,0],[2,2],[0,8]],
+  [[-7,2],[0,-7],[7,2],[0,7],[-7,2],[0,0],[7,2]]
 ];
 
 function spellbook(){
@@ -136,22 +163,32 @@ function spellbook(){
     itemIcon(id,xx+5,yy+7,false);
     lettering((id==='Ash'?'Ash':id)+' '+state.reagents[items[id].reagent],xx+13,yy,script,1,edge);
   }
-  for(const [i,spell] of spells.entries()){
-    const left=i<2, xx=x+(left?23:180), yy=y+71+i%2*45;
-    const cx=xx+10,cy=yy+14, colors=['#ad7533','#777638','#9a4539','#4d7175'];
+  const start=runePage?4:0, end=runePage?6:4;
+  for(let i=start;i<end;i++){
+    const spell=spells[i], left=runePage?i===4:i<2;
+    const xx=x+(left?23:180), yy=y+71+(runePage?0:i%2*45);
+    const cx=xx+10,cy=yy+14, colors=['#ad7533','#777638','#9a4539','#4d7175','#53784a','#b54d34'];
     oval(cx,cy,12,12,ink);oval(cx,cy,11,11,colors[i]);oval(cx,cy,8,8,'#573832');
     const rune=sigils[i];
     for(let j=1;j<rune.length;j++) line(cx+rune[j-1][0],cy+rune[j-1][1],cx+rune[j][0],cy+rune[j][1],'#ffdd9c');
     for(const [dx,dy] of [[0,-10],[0,10],[-10,0],[10,0]]) box(cx+dx,cy+dy,1,1,'#ffdc93');
     lettering((i+1)+' '+spell.words,xx+25,yy,script,1,edge);
     const cost=spell.mp+' MP';
-    lettering(cost,xx+122-textWidth(cost),yy,'#365d63',1,edge);
+    lettering(cost,xx+122-textWidth(cost),yy+(runePage?13:0),'#365d63',1,edge);
     lettering(spell.name,xx+25,yy+11,colors[i],1,edge);
-    lettering(spell.cost.map(id=>'1 '+id).join(' + '),xx+25,yy+22,script,1,edge);
-    box(xx+98,yy+9,27,12,'#63392d');
-    box(xx+99,yy+10,25,10,'#9f6c41');
-    action('Cast',xx+104,yy+11,()=>castSpell(i),uiGold);
-    lettering(spell.note,xx,yy+33,script,1,edge);
+    const costs=spell.cost.map(id=>'1 '+id).join(' + ');
+    wrapText(costs,runePage?126:102).forEach((line,j)=>
+      lettering(line,xx+(runePage?0:25),yy+(runePage?40:22)+j*9,script,1,edge));
+    if(knowsSpell(i)){
+      const buttonY=yy+(runePage?71:9);
+      box(xx+98,buttonY,27,12,'#63392d');
+      box(xx+99,buttonY+1,25,10,'#9f6c41');
+      action('Cast',xx+104,buttonY+2,()=>castSpell(i),uiGold);
+    }else lettering('Learn from Elira',xx,yy+73,'#865043',1,edge);
+    wrapText(spell.note,132).forEach((line,j)=>
+      lettering(line,xx,yy+(runePage?57:33)+j*9,script,1,edge));
   }
-  lettering('1-4 Quick Cast',x+217,y+165,script,1,edge);
+  action('Act I',x+173,y+166,()=>{runePage=0;},runePage?uiCream:uiGold);
+  action('Act II',x+216,y+166,()=>{runePage=1;},runePage?uiGold:uiCream);
+  lettering(runePage?'Keys 5-6':'Keys 1-4',x+265,y+166,script,1,edge);
 }

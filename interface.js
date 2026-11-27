@@ -83,20 +83,22 @@ function hand(x,y,active,combat) {
   }
 }
 let gearCacheKey='',gearCache;
-function paperArmor(){
-  const {armor,shield,weapon,light}=player.equip, key=Object.values(player.equip).join('|');
+function paperArmor(member){
+  const ranger=member!==player;
+  const {armor,shield,weapon,light}=member.equip, key=ranger+'|'+Object.values(member.equip).join('|');
   if(key===gearCacheKey&&gearCache) return gearCache;
   gearCacheKey=key;
   gearCache=art(86,97,()=>{
   const layer=(p,c)=>poly(p,c,ink);
-  const steel=armor==='Plate Mail'?'#bfcfd6':armor?'#a2adb0':'#796348';
+  const metal=armor&&armor!=='Leather Jerkin';
+  const steel=armor==='Plate Mail'?'#bfcfd6':metal?'#a2adb0':'#796348';
   // Draped wool, with steel plates kept on a separate silhouette.
   layer([[27,20],[39,17],[56,21],[62,36],[59,50],[63,62],[68,77],[60,82],[53,79],[48,84],[41,80],[35,86],[24,81],[17,84],[18,75],[23,65],[23,53],[20,40]],
-    '#641422');
-  poly([[27,23],[35,22],[33,34],[29,51],[30,61],[26,75],[21,80],[22,72],[26,60],[24,48],[24,37]],'#a52235');
-  poly([[49,27],[55,25],[58,34],[56,49],[59,62],[63,73],[63,78],[57,75],[53,69],[47,65]],'#a42a39');
-  line(29,26,25,36,'#ed6660'); line(25,36,26,47,'#cc3e44');
-  line(29,60,24,74,'#d44948'); line(57,59,61,73,'#da474c');
+    ranger?'#164033':'#641422');
+  poly([[27,23],[35,22],[33,34],[29,51],[30,61],[26,75],[21,80],[22,72],[26,60],[24,48],[24,37]],ranger?'#2a724d':'#a52235');
+  poly([[49,27],[55,25],[58,34],[56,49],[59,62],[63,73],[63,78],[57,75],[53,69],[47,65]],ranger?'#316649':'#a42a39');
+  line(29,26,25,36,ranger?'#a5b975':'#ed6660'); line(25,36,26,47,ranger?'#6c9a61':'#cc3e44');
+  line(29,60,24,74,ranger?'#82a966':'#d44948'); line(57,59,61,73,ranger?'#668e52':'#da474c');
   oval(42,92,25,3,'#623916');
 
   for(const [x,y,sign] of [[33,55,-1],[47,55,1]]){
@@ -113,8 +115,8 @@ function paperArmor(){
 
   layer([[30,22],[36,20],[47,20],[55,23],[59,29],[55,38],[53,46],[52,52],[54,57],[48,62],[43,59],[38,62],[30,59],[28,54],[30,48],[27,39],[24,31]],'#6a7782');
   layer([[30,25],[37,23],[46,23],[54,26],[54,34],[49,42],[43,46],[34,43],[30,37]],steel);
-  poly([[33,26],[39,24],[46,25],[50,27],[50,32],[47,36],[42,38],[36,36],[32,34]],armor?'#d6dacc':'#a38256');
-  poly([[34,28],[42,26],[46,27],[47,30],[42,33],[37,34],[34,32]],armor?'#f6ebce':'#c09c6a');
+  poly([[33,26],[39,24],[46,25],[50,27],[50,32],[47,36],[42,38],[36,36],[32,34]],metal?'#d6dacc':'#a38256');
+  poly([[34,28],[42,26],[46,27],[47,30],[42,33],[37,34],[34,32]],metal?'#f6ebce':'#c09c6a');
   if(armor==='Chain Hauberk'){
     for(let j=28;j<42;j+=2) for(let i=34+(j%4);i<47;i+=3) box(i,j,1,1,'#717c83');
   }
@@ -150,6 +152,14 @@ function paperArmor(){
   line(35,20,40,24,'#ddc7a7');line(42,24,49,22,'#dbd7bd');
   for(const [x,y] of [[34,24],[51,24],[30,38],[52,36],[34,45],[45,46],[47,57],[31,65],[50,68],[52,81]]) box(x,y,1,1,'#f9edc8');
 
+  if(ranger){
+    layer([[48,20],[52,16],[55,8],[59,9],[58,17],[54,24]],'#785239');
+    for(const x of [55,58,61]){line(x,12,x+2,4,'#bea47b');box(x+2,4,2,2,'#eee0ae');}
+    layer([[31,19],[30,11],[34,5],[41,1],[48,3],[53,8],[54,15],[51,16],[48,11],
+      [43,8],[39,10],[36,14],[36,20],[39,23],[33,23]],'#326649');
+    line(32,12,37,6,'#98b77b');line(37,6,43,4,'#a1ba76');line(44,4,50,8,'#729761');
+    line(34,16,35,22,'#579060');box(37,21,2,2,'#e8b666');
+  }
   if(shield){
   const shieldShape=[[11,36],[17,32],[24,33],[31,36],[33,42],[31,55],[26,64],[21,68],[15,66],[10,59],[7,49],[7,42]];
   layer(shieldShape,'#c4ae75');
@@ -161,7 +171,7 @@ function paperArmor(){
   for(const [x,y] of [[11,40],[26,36],[29,50],[16,62],[13,54]]) box(x,y,1,1,'#f5dea0');
 
   }
-  if(weapon==='Shortbow'){
+  if(items[weapon]?.ranged){
     poly([[60,25],[71,31],[76,40],[76,50],[70,61],[60,69],[63,64],[69,57],[73,49],[73,40],[69,33]],'#aa6638',ink);
     line(60,26,60,67,'#e4d4a2');line(70,33,74,43,'#f5c576');
     line(74,48,71,56,'#e5a65e');
@@ -246,7 +256,9 @@ function dialogue(active) {
   line(tx,y+20,right-9,y+20,'#6c5032');
   lines.forEach((s,i)=>lettering(s,tx,y+25+i*10,'#e4cf9e'));
   let xx=tx;
-  const topics=Object.keys(o.topics).filter(k=>k!=='thorn'||state.quests.silver_thorn!=='hidden');
+  const topics=o.role==='ranger' ? ['road',...(state.companion?['stay','follow']:['join'])] :
+    Object.keys(o.topics).filter(k=>(k!=='thorn'||state.quests.silver_thorn!=='hidden')&&
+      (o!==monk||k!=='orders'||state.quests.conspiracy!=='hidden'));
   for(const key of [...topics,'bye']){
     const label='+'+key;
     action(label,xx,y+54,()=>{
@@ -290,21 +302,34 @@ function centered(label,x,y,w,color=uiGold,edge=ink){
 
 function inventory() {
   const x=buffer.width-221,y=17,bx=x+98,by=y+18;
+  const member=paperdollMember();
   g.drawImage(doll,x,y);
-  g.drawImage(paperArmor(),x+3,y+19);
+  g.drawImage(paperArmor(member),x+3,y+19);
+  if(state.companion){
+    for(const [id,label,xx,w] of [['wayfarer','Wayfarer',x+1,49],['sera','Sera',x+52,39]]){
+      const active=(member===player)===(id==='wayfarer');
+      const top=y-14;
+      poly([[xx,top+4],[xx+4,top],[xx+w-5,top],[xx+w-1,top+4],
+        [xx+w-1,y],[xx,y]],active?'#7c5029':'#443326',ink);
+      box(xx+4,top+1,w-9,1,active?'#e6b966':'#9c7b4d');
+      action(label,xx+Math.floor((w-textWidth(label))/2),y-10,()=>{
+        packMember=id;inventoryMessage='';
+      },active?uiGold:uiCream);
+    }
+  }
   g.drawImage(hideBag,bx,by);
-  centered('Wayfarer',x,y+11,92);
-  const {atk,def}=playerStats();
-  lettering('HP '+player.hp+'/'+player.maxHp,x+9,y+121,uiCream);
-  lettering('MP '+player.mp+'/'+player.maxMp,x+48,y+121,'#a9e5df');
+  centered(member===player?'Wayfarer':'Sera the Ranger',x,y+11,92);
+  const {atk,def}=playerStats(member);
+  lettering('HP '+member.hp+'/'+member.maxHp,x+9,y+121,uiCream);
+  if(member===player) lettering('MP '+player.mp+'/'+player.maxMp,x+48,y+121,'#a9e5df');
   panel(x,y+135,92,93);
-  lettering('LVL '+player.level,x+10,y+145,uiCream);
+  lettering('LVL '+member.level,x+10,y+145,uiCream);
   lettering('GOLD '+player.gold,x+45,y+145,uiCream);
   lettering('ATK '+atk,x+10,y+156,uiCream);
   lettering('DEF '+def,x+52,y+156,uiCream);
   rule(x+10,y+166,72);
   for(const [i,slot] of equipmentSlots.entries()){
-    const id=player.equip[slot], yy=y+171+Math.floor(i/2)*13,xx=x+15+(i%2)*36;
+    const id=member.equip[slot], yy=y+171+Math.floor(i/2)*13,xx=x+15+(i%2)*36;
     if(id) itemIcon(id,xx+4,yy+7,false);
     else lettering('-',xx+2,yy,uiCream);
     action({weapon:'W',shield:'S',armor:'A',light:'L'}[slot],xx+15,yy,()=>{
@@ -337,7 +362,7 @@ function inventory() {
   if((page+1)*12<bag.length) action('>',bx+99,by+89,()=>selectPage((page+1)*12));
   if(selected>=0){
     const item=items[bag[selected]];
-    if(item.slot||item.heal) action(item.slot?'Equip':'Use',bx+24,by+98,useItem).use=true;
+    if(item.slot||item.heal||item.mana||item.spell!==undefined) action(item.slot?'Equip':'Use',bx+24,by+98,useItem).use=true;
     action('Drop',bx+70,by+98,dropItem).drop=true;
   }
   if(inventoryMessage){
@@ -353,7 +378,8 @@ function chronicle(){
   const x=49,y=24,w=302,h=203, tx=x+17;
   panel(x,y,w,h);
   centered('Chronicle',x,y+12,w);
-  centered('Act I / The Bell & The Crypt',x,y+24,w,uiCream);
+  action('Act I',tx+82,y+24,()=>{chronicleAct=1;},chronicleAct===1?uiGold:uiCream);
+  action('Act II',tx+138,y+24,()=>{chronicleAct=2;},chronicleAct===2?uiGold:uiCream);
   action('×',x+w-20,y+12,toggleChronicle);
   clockEmblem(tx,y+11);
   action(state.muted?'Sound Off':'Sound On',x+w-68,y+24,toggleSound);
@@ -364,7 +390,10 @@ function chronicle(){
   for(let j=paperTop+3;j<paperBottom-2;j++) for(let i=x+14+hash(j,4)%9;i<x+w-14;i+=9)
     box(i,j,1,1,hash(i,j)%3?'#c39d66':'#aa814e');
   let yy=y+47;
-  for(const [id,title] of Object.entries(questTitles)){
+  if(chronicleAct===2&&state.quests.briarwood_road==='hidden'){
+    lettering('Ask Warden Vale to open the east road.',tx,yy,'#522718',1,'#d3ad76');
+  }
+  for(const [id,title] of Object.entries(chronicleAct===1?questTitles:actTwoTitles)){
     const status=state.quests[id];
     if(status==='hidden') continue;
     const scriptEdge='#d3ad76';
@@ -377,7 +406,7 @@ function chronicle(){
   }
   rule(tx,y+142,w-34);
   lettering('WASD / Click   Walk        C / Space   Fight',tx,y+150,uiCream);
-  lettering('M  Spells    1-4  Cast    L  Cycle Day    U  Sound',tx,y+161,uiCream);
+  lettering('M  Spells    1-6  Cast    L  Cycle Day    U  Sound',tx,y+161,uiCream);
   action('Save / F5',tx,y+181,saveGame);
   action('Load / F9',tx+85,y+181,loadGame);
   if(resetPending){
@@ -389,8 +418,9 @@ function chronicle(){
 function tavernTrade(){
   const x=204,y=25,w=186,h=201, tx=x+15;
   const tavern=trader===host;
+  if(trader.stock) g.drawImage(portraits[trader.role],12,168);
   panel(x,y,w,h);
-  centered(tavern?'Tavern Trade':'Herb Trade',x,y+12,w);
+  centered(tavern?'Tavern Trade':trader===garrick?'Smithy Trade':'Herb Trade',x,y+12,w);
   centered(trader.name,x,y+24,w,uiCream);
   action('×',x+w-18,y+11,()=>setOverlay(null));
   rule(tx,y+37,w-30);
@@ -398,7 +428,7 @@ function tavernTrade(){
   if(tavern) action('Sell',tx+25,y+45,()=>{tradeMode='sell';tradePage=0;inventoryMessage='';},tradeMode==='sell'?uiGold:uiCream);
   const money='GOLD '+player.gold;
   lettering(money,x+w-15-textWidth(money),y+45,uiGold);
-  const stock=tradeMode==='buy'?(tavern?tavernStock:reagentStock).map(id=>({id,price:items[id].buy}))
+  const stock=tradeMode==='buy'?(trader.stock||(tavern?tavernStock:reagentStock)).filter(id=>!state.unlockedSpells.includes(items[id].spell)).map(id=>({id,price:items[id].buy}))
     : [...new Set(bag.filter(id=>items[id].sell))].map(id=>({id,price:items[id].sell}));
   if(!stock.length) centered('No spare goods to sell.',x,y+79,w,uiCream);
   const pages=Math.max(1,Math.ceil(stock.length/6));
@@ -412,7 +442,9 @@ function tavernTrade(){
     action(price+'g',x+w-36,yy,()=>{
       if(buying){
         if(player.gold<price){inventoryMessage='You need more gold.';return;}
-        player.gold-=price;receiveItem(id);
+        player.gold-=price;
+        if(items[id].spell!==undefined){learnSpell(items[id].spell);return;}
+        receiveItem(id);
       }else{
         const pos=bag.indexOf(id);
         if(pos<0) return;
@@ -426,5 +458,6 @@ function tavernTrade(){
   if(tradePage+1<pages) action('>',x+w-20,y+165,()=>tradePage++);
   if(pages>1) centered((tradePage+1)+' / '+pages,x,y+165,w,uiCream);
   rule(tx,y+179,w-30);
-  centered(inventoryMessage||'Choose a price to trade.',x,y+186,w,uiCream);
+  const message=wrapText(inventoryMessage||'Choose a price to trade.',w-24);
+  message.forEach((line,i)=>centered(line,x,y+183+i*8,w,uiCream));
 }

@@ -4,9 +4,9 @@ function itemIcon(k,x,y,lit=true,t=0) {
     P([[-6,-1],[-6,-4],[-3,-7],[2,-7],[5,-5],[6,-2],[3,0],[-4,0]],'#bb7033');
     line(x-4,y-4,x-2,y-6,'#f6c67a'); line(x-1,y-3,x+1,y-6,'#f6c67a');
     line(x+2,y-3,x+3,y-5,'#eeb570'); box(x-3,y-1,6,1,'#915027');
-  }else if(k==='Potion'){
-    P([[-2,-9],[2,-9],[2,-5],[4,-3],[3,0],[-3,0],[-4,-2],[-2,-5]],'#ae2753');
-    box(x-1,y-8,3,2,'#e4c790'); box(x-2,y-3,2,2,'#f681ae'); box(x+1,y-2,2,1,'#eb5477');
+  }else if(k==='Potion'||k==='Mana Draught'){
+    P([[-2,-9],[2,-9],[2,-5],[4,-3],[3,0],[-3,0],[-4,-2],[-2,-5]],k==='Potion'?'#ae2753':'#377e9b');
+    box(x-1,y-8,3,2,'#e4c790'); box(x-2,y-3,2,2,k==='Potion'?'#f681ae':'#a2e5ed'); box(x+1,y-2,2,1,'#eb5477');
   }else if(k==='Brass Key'||k==='Crypt Key'){
     oval(x-3,y-5,3,3,ink); oval(x-3,y-5,2,2,k==='Crypt Key'?'#929ba7':'#d7a33d');
     box(x-4,y-6,2,2,'#36261b'); line(x-1,y-4,x+5,y-2,ink); line(x-1,y-5,x+5,y-3,'#f6d268');
@@ -16,6 +16,14 @@ function itemIcon(k,x,y,lit=true,t=0) {
     box(x-2,y-7,4,7,ink); box(x-1,y-7,2,6,'#ecd7a1');
     box(x,y-8,1,1,'#4b3529');
     if(lit) taperFlame(x,y-8,t);
+  }else if(items[k]?.spell!==undefined||k==='Sealed Orders'){
+    P([[-6,-9],[3,-9],[7,-7],[4,0],[-5,0],[-7,-3]],'#ba935d');
+    line(x-5,y-8,x+3,y-8,'#f1daa1');line(x-4,y-6,x+3,y-6,'#876646');
+    oval(x+2,y-3,2,2,k==='Greater Heal Scroll'?'#438d69':'#8b3943');
+    box(x+2,y-4,1,1,'#f5c38d');
+  }else if(k==='Arcane Ring'){
+    oval(x,y-4,5,4,ink);oval(x,y-4,4,3,'#dbb55d');oval(x,y-4,2,1,'#49332b');
+    oval(x+2,y-7,2,2,'#71c4b1');box(x+2,y-8,1,1,'#ecf5c8');
   }else if(k==='Book'||k==='Parchment'){
     P([[-7,-4],[-5,-7],[0,-6],[4,-7],[8,-2],[7,0],[1,-1],[-5,0]],'#6f2937');
     poly([[x-6,y-4],[x-4,y-7],[x,y-6],[x+3,y-7],[x+7,y-3],[x+1,y-2],[x-4,y-2]],'#e5d293');
@@ -30,7 +38,7 @@ function itemIcon(k,x,y,lit=true,t=0) {
     P([[-4,-1],[-4,-8],[-2,-10],[2,-10],[4,-8],[4,-1],[2,0],[-2,0]],'#b68038');
     box(x-2,y-7,5,5,'#e3a84b'); box(x-1,y-6,2,3,'#fff1a1');
     line(x,y-8,x,y-2,'#78532e'); box(x-1,y-11,3,1,ink);
-  }else if(k==='Shortbow'){
+  }else if(items[k]?.ranged){
     P([[-4,-12],[1,-11],[5,-8],[6,-5],[4,-2],[-2,1],[0,-2],[3,-5],[2,-8]],'#9b582d');
     line(x-4,y-11,x-2,y,'#edd79a');line(x+1,y-10,x+4,y-7,'#f6c57b');
     box(x+3,y-5,2,2,'#ce9353');

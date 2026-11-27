@@ -11,7 +11,7 @@
 
 ---
 
-## Milestone 2 — Deep *Ultima* Systems: *Magic, Time, Ranged & Sound* (Complete)
+## Milestone 2 — Deep *Ultima* Systems: *Magic, Time, Ranged & Sound* ✅ (Complete)
 
 ### 1. Classic *Ultima* Reagent & Rune Spellbook (`M` / `magic.js`)
 - **4 Collectible & Purchasable Reagents:** `Garlic`, `Ginseng`, `Sulfurous Ash`, `Nightshade` (found growing in abbey gardens/crypt + sold by Brother Oren & Mara; stacked with crisp counts in the backpack/reagent pouch).
@@ -43,7 +43,10 @@
 
 ---
 
-## Milestone 3 — Act II World Expansion: *Briarwood Road, Thornwatch & Companion* (Next)
+## Milestone 3 — Act II World Expansion: *Briarwood Road, Thornwatch & Companion* ✅ (Complete)
 - **East Road Transition:** Once Warden Vale opens the East Gate (or via Act I completion), step east into **Briarwood Road** (45° oblique autumn forest, sparkling brook & wooden footbridge, ruined wayside shrine, herb glade, wolves & highwaymen, and a **Bandit Watchtower** mini-dungeon).
 - **Second Settlement — Thornwatch Hamlet:** Blacksmith (forges upgraded armor/weapons/arrows), Apothecary (reagents & advanced spells), and Act II storyline continuing the Order of the Thorn mystery.
-- **Recruitable Party Companion (*Sera the Ranger*):** Joins your party, follows across zones, fights beside you with bow/blade in Combat Mode, has her own arched portrait, camp/town banter, and a switchable **Companion Paperdoll tab** in the inventory gump!
+- **Recruitable Party Companion (*Sera the Ranger*):** Joins your party, follows across zones, automatically fights nearby hostiles with a bow or blade, has her own arched portrait, camp/town banter, and a switchable **Companion Paperdoll tab** in the inventory gump!
+- **Act II Chronicle:** Track the road, the Bandit Captain and his Sealed Orders, and the Thorn Conspiracy. Deliver the orders to Elira or Brother Oren for Elira's Arcane Ring and a permanent 4 MP blessing.
+- **Thornwatch Trade & Runes:** Garrick stocks the Longbow (+7 ATK), Tempered Blade (+8 ATK), shields, armor, and arrows. Elira stocks reagents, potions, the Mana Draught (+12 MP), and scrolls that teach **In Vas Mani** (Greater Heal) and **Kal Vas Flam** (Flame Nova).
+- **Persistence:** Version 3 saves keep zone, equipment, Sera's state, learned spells, loot, defeated enemies, and both acts' quest progress. Versions 1 and 2 migrate on load.

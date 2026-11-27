@@ -1,15 +1,26 @@
 const bestiary = {
   rat:{name:'Crypt Rat',hp:8,atk:5,speed:40,reach:12,windup:340,recovery:830,xp:5,gold:3},
   guard:{name:'Skeletal Guard',hp:19,atk:8,speed:29,reach:16,windup:520,recovery:990,xp:13,gold:6,drop:'Potion'},
+  wolf:{name:'Timber Wolf',hp:15,atk:7,speed:53,reach:14,windup:300,recovery:860,xp:9,gold:4},
+  highwayman:{name:'Briar Highwayman',hp:22,atk:9,speed:37,reach:17,windup:440,recovery:960,xp:14,gold:7},
+  brigand:{name:'Briar Highwayman',hp:19,atk:7,speed:33,reach:64,ranged:true,windup:690,recovery:1580,xp:14,gold:7},
+  captain:{name:'Bandit Captain',hp:56,atk:13,speed:32,reach:19,windup:530,recovery:950,xp:30,gold:27},
   warden:{name:'Bone Warden',hp:37,atk:11,speed:25,reach:19,windup:630,recovery:1050,xp:22,gold:10}
 };
-const encounters = [
+const encounters = {crypt:[
   ['rat-west','rat',[[104,176],[120,164],[131,173],[108,185]]],
   ['rat-east','rat',[[235,194],[253,184],[254,205],[234,200]]],
   ['rat-hall','rat',[[159,116],[180,111],[181,126],[159,127]]],
   ['bone-guard','guard',[[201,144],[214,146],[202,174],[193,151]]],
   ['bone-warden','warden',[[304,62],[322,59],[317,71],[293,68]]]
-];
+],briarwood:[
+  ['wolf-bank','wolf',[[335,358],[349,348],[357,361],[337,370]]],
+  ['wolf-bridge','wolf',[[460,383],[472,376],[485,393],[458,398]]],
+  ['wolf-east','wolf',[[749,396],[766,405],[768,387]]],
+  ['briar-blade','highwayman',[[584,357],[604,365],[588,377]]],
+  ['briar-bow','brigand',[[638,352],[656,360],[644,375]]],
+  ['bandit-captain','captain',[[609,260],[623,263],[628,277],[605,273]]]
+]};
 let enemies=[], engagement=null, effects=[], slash=null;
 let projectiles=[], sparks=[];
 let playTime=0,strikeAt=0,swings=0,repathAt=0;
@@ -17,10 +28,12 @@ const meleeReach=18;
 function resetCombat() {
   engagement=null; effects=[]; slash=null; strikeAt=0; swings=0; repathAt=0;
   projectiles=[];sparks=[];
-  enemies=encounters.filter(([id])=>!state.flags.defeated[id]).map(([id,kind,patrol])=>({
-    k:'enemy',id,kind,patrol,...bestiary[kind],maxHp:bestiary[kind].hp,
+  enemies=(encounters[state.zone]||[]).filter(([id])=>!state.flags.defeated[id]).map(([id,kind,patrol])=>({
+    k:'enemy',id,kind,patrol,...bestiary[kind],
+    b:roomAt(state.zone,...patrol[0]),
+    maxHp:bestiary[kind].hp,
     x:patrol[0][0],y:patrol[0][1],dir:2,walk:0,waypoint:1,hit:0,wind:0,ready:0,impact:0,
-    pick:kind==='rat'?[-13,-12,27,15]:kind==='guard'?[-16,-29,34,33]:[-19,-36,39,40]
+    pick:kind==='rat'||kind==='wolf'?[-16,-17,33,21]:[-19,-36,39,40]
   }));
 }
 function floatText(msg,x,y,color=goldText,edge=ink) {
@@ -31,8 +44,9 @@ function moveEnemy(o,x,y,step) {
   if(distance<.1) return;
   setDirection(o,dx,dy);
   const mx=o.x+dx/distance*Math.min(step,distance),my=o.y+dy/distance*Math.min(step,distance);
-  if(!cryptBlocked(mx,o.y)) o.x=mx;
-  if(!cryptBlocked(o.x,my)) o.y=my;
+  const canMove=(x,y)=>!blocked(x,y)&&(o.k!=='enemy'||roomAt(state.zone,x,y)===o.b);
+  if(canMove(mx,o.y)) o.x=mx;
+  if(canMove(o.x,my)) o.y=my;
   o.walk=Math.floor(playTime/105)%4;
 }
 function engage(o) {
@@ -46,7 +60,7 @@ function toggleCombat() {
   engagement=null;
 }
 function strike(target) {
-  if(state.zone!=='crypt'||!player.combatMode||overlay||playTime<strikeAt) return;
+  if(!enemies.length||!player.combatMode||overlay||playTime<strikeAt) return;
   if(items[player.equip.weapon]?.ranged){
     strikeAt=playTime+560;
     if(!player.arrows){toast('Out of arrows.',player);return;}
@@ -78,18 +92,19 @@ function damageEnemy(enemy,damage){
   sound('hit');
   enemy.hp=Math.max(0,enemy.hp-damage);
   enemy.hit=clock+150;
-  floatText('-'+damage,enemy.x,enemy.y-(enemy.kind==='rat'?23:enemy.kind==='warden'?51:46),'#fff2ba');
+  floatText('-'+damage,enemy.x,enemy.y-(enemy.kind==='rat'||enemy.kind==='wolf'?23:enemy.kind==='warden'?51:46),'#fff2ba');
   if(enemy.hp) return;
   state.flags.defeated[enemy.id]=true;
   if(engagement===enemy){ engagement=null;path=[]; }
   addDrop('Gold',enemy.x,enemy.y,{gold:enemy.gold});
-  if(enemy.drop) addDrop(enemy.drop,enemy.x+9,enemy.y);
+  const drop=enemy.kind==='captain'?(player.equip.weapon==='Longbow'?'Plate Mail':'Longbow'):enemy.drop;
+  if(drop) addDrop(drop,enemy.x+9,enemy.y);
   gainXP(enemy.xp);
 }
 function aim(target=null,usePointer=true){
   const wx=mouse.x+cameraX,wy=mouse.y+cameraY;
   const hovered=usePointer&&mouse.shown&&hitting(wx,wy);
-  const nearest=state.zone==='crypt'&&enemies.filter(o=>o.hp&&clearShot(o))
+  const nearest=enemies.filter(o=>o.hp&&o.b===roomAt(state.zone,player.x,player.y)&&clearShot(o))
     .sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];
   const foe=target||(hovered?.k==='enemy'?hovered:nearest);
   if(foe) return [foe.x,foe.y];
@@ -97,31 +112,35 @@ function aim(target=null,usePointer=true){
   const [dx,dy]=[[0,1],[0,-1],[1,0],[-1,0]][player.dir];
   return [player.x+dx*100,player.y+dy*100];
 }
-function clearShot(o){
-  const dx=o.x-player.x,dy=o.y-player.y,steps=Math.ceil(Math.hypot(dx,dy)/4);
+function clearShot(o,origin=player){
+  const dx=o.x-origin.x,dy=o.y-origin.y,steps=Math.ceil(Math.hypot(dx,dy)/4);
   if(steps>45) return false;
-  for(let i=1;i<steps;i++) if(blocked(player.x+dx*i/steps,player.y+dy*i/steps)) return false;
+  for(let i=1;i<steps;i++) if(blocked(origin.x+dx*i/steps,origin.y+dy*i/steps)) return false;
   return true;
 }
-function launch(kind,x,y,damage){
-  const dx=x-player.x,dy=y-player.y,distance=Math.hypot(dx,dy);
+function launch(kind,x,y,damage,origin=player){
+  const dx=x-origin.x,dy=y-origin.y,distance=Math.hypot(dx,dy);
   if(distance<.1) return false;
-  setDirection(player,dx,dy);
-  projectiles.push({kind,x:player.x,y:player.y,dx:dx/distance,dy:dy/distance,damage,
+  setDirection(origin,dx,dy);
+  projectiles.push({kind,x:origin.x,y:origin.y,dx:dx/distance,dy:dy/distance,damage,hostile:origin.k==='enemy',
     remaining:kind==='fire'?180:155});
   return true;
 }
 function updateProjectiles(dt){
+  const zone=state.zone;
   projectiles=projectiles.filter(p=>{
+    if(state.zone!==zone) return false;
     const fire=p.kind==='fire', travel=Math.min(p.remaining,dt*(fire?126:207));
     const steps=Math.ceil(travel/2);
     for(let i=0;i<steps;i++){
       p.x+=p.dx*travel/steps;
       p.y+=p.dy*travel/steps;
       const wall=blocked(p.x,p.y);
-      const foe=!wall&&state.zone==='crypt'&&enemies.find(o=>o.hp&&Math.hypot(o.x-p.x,o.y-p.y)<(fire?9:7));
+      const targets=p.hostile?partyHere():enemies;
+      const foe=!wall&&targets.find(o=>o.hp&&Math.hypot(o.x-p.x,o.y-p.y)<(fire?9:7));
       if(wall||foe){
-        if(foe) damageEnemy(foe,p.damage);
+        if(foe&&p.hostile) hurtPartyMember(foe,p.damage);
+        else if(foe) damageEnemy(foe,p.damage);
         burst(p.x,p.y-(fire?10:5),fire?'fire':'gold',fire?23:6);
         if(fire) sound('burst');
         else if(!foe) sound('miss');
@@ -168,8 +187,16 @@ function drawProjectiles(){
     if(p.i%5===0&&age<.24) box(x+1,y-1,1,3,color);
   }
 }
+function hurtPartyMember(member,attack){
+  const damage=Math.max(1,attack-playerStats(member).def);
+  member.hp=Math.max(0,member.hp-damage);
+  sound('hit');
+  floatText('-'+damage,member.x,member.y-30,'#ff8572');
+  if(!member.hp&&member===player){rescue();return true;}
+  return false;
+}
 function updateCombat(dt) {
-  if(overlay||state.zone!=='crypt') return;
+  if(overlay||!enemies.length) return;
   playTime+=dt*1000;
   if(engagement){
     if(Math.hypot(engagement.x-player.x,engagement.y-player.y)<=meleeReach&&
@@ -184,27 +211,27 @@ function updateCombat(dt) {
   for(const o of enemies){
     if(!o.hp) continue;
     o.walk=0;
-    const distance=Math.hypot(player.x-o.x,player.y-o.y);
-    const separated=blocked((player.x+o.x)/2,(player.y+o.y)/2);
+    const [ox,oy]=o.patrol[0];
+    const territory=member=>roomAt(state.zone,member.x,member.y)===o.b&&
+      (o.kind==='warden'?member.y<84:Math.hypot(member.x-ox,member.y-oy)<(o.b?90:82));
+    const target=o.wind?o.target:partyHere().filter(member=>member.hp&&territory(member))
+      .sort((a,b)=>Math.hypot(a.x-o.x,a.y-o.y)-Math.hypot(b.x-o.x,b.y-o.y))[0];
+    const distance=target?Math.hypot(target.x-o.x,target.y-o.y):Infinity;
+    const inSight=target&&territory(target)&&clearShot(target,o);
     if(o.wind){
       if(playTime<o.wind) continue;
       o.wind=0; o.ready=playTime+o.recovery; o.impact=playTime+130;
-      if(distance<=o.reach+2&&!separated){
-        const damage=Math.max(1,o.atk-playerStats().def);
-        player.hp=Math.max(0,player.hp-damage);
-        sound('hit');
-        floatText('-'+damage,player.x,player.y-30,'#ff8572');
-        if(!player.hp){rescue();return;}
-      }else {floatText('MISS',player.x,player.y-28,'#e2d1a7');sound('miss');}
+      if(target.hp&&distance<=o.reach+2&&inSight){
+        if(o.ranged){launch('arrow',target.x,target.y,o.atk,o);sound('bow');}
+        else if(hurtPartyMember(target,o.atk)) return;
+      }else {floatText('MISS',target.x,target.y-28,'#e2d1a7');sound('miss');}
       continue;
     }
-    const [ox,oy]=o.patrol[0];
-    const inTerritory=o.kind==='warden'?player.y<84:Math.hypot(player.x-ox,player.y-oy)<72;
-    if(distance<=o.reach&&!separated&&inTerritory){
-      setDirection(o,player.x-o.x,player.y-o.y);
-      if(playTime>=o.ready) o.wind=playTime+o.windup;
-    }else if(distance<53&&inTerritory&&!separated){
-      moveEnemy(o,player.x,player.y,dt*o.speed);
+    if(distance<=o.reach&&inSight){
+      setDirection(o,target.x-o.x,target.y-o.y);
+      if(playTime>=o.ready){o.wind=playTime+o.windup;o.target=target;}
+    }else if(distance<(o.ranged?85:60)&&inSight){
+      moveEnemy(o,target.x,target.y,dt*o.speed);
     }else{
       const point=o.patrol[o.waypoint];
       if(Math.hypot(point[0]-o.x,point[1]-o.y)<1) o.waypoint=(o.waypoint+1)%o.patrol.length;
@@ -221,6 +248,27 @@ function enemyArt(o) {
   const L=(a,b,c,e,color)=>line(x+a*d,y+b,x+c*d,y+e,color);
   const D=(a,b,color)=>box(x+a*d,y+b,1,1,color);
   const bone='#b0a38d', gleam='#eee2be';
+  if(o.kind==='wolf'){
+    oval(x,y+1,17,4,'#2c382f');
+    P([[-9,-7],[-16,-10],[-21,-7],[-17,-5],[-10,-4]],'#61646a');
+    for(const [a,b] of [[-10,step],[3,-step]]){
+      P([[a-3,-7],[a+1,-7],[a+1,-4],[a+b+2,1],[a+b-2,1],[a-3,-3]],'#515760');
+      L(a-1,-4,a+b,0,'#a7a59a');
+    }
+    P([[-13,-5],[-13,-10],[-8,-14],[0,-12],[6,-14],[10,-7],[4,-4],[-4,-6],[-10,-3]],'#7c8181');
+    P([[-12,-10],[-8,-13],[-3,-11],[1,-10],[4,-12],[3,-8],[-6,-8]],'#b5b7a7');
+    const h=o.wind?-2:0;
+    P([[5,-10+h],[5,-17+h],[10,-14+h],[13,-16+h],[14,-10+h],[20,-7+h],[18,-4+h],[10,-5+h]],'#8e9892');
+    L(10,-8+h,17,-6+h,'#d1cdb6');D(13,-10+h,'#ffd589');D(19,-7+h,ink);
+    return;
+  }
+  if(['highwayman','brigand','captain'].includes(o.kind)){
+    const role=o.kind==='captain'?'captain':'brigand';
+    person(x,y,{...o,role,combatMode:!!o.wind||lunging,
+      equip:{weapon:o.ranged?'Longbow':'Tempered Blade',shield:role==='captain'?'Kite Shield':null}});
+    if(flash) line(x-10,y-16,x+8,y-16,'#efd1a3');
+    return;
+  }
   if(o.kind==='rat'){
     const h=o.wind?-2:lunging?1:0,bob=Math.abs(step)/2;
     oval(x,y+1,10,3,'#27232b');
@@ -264,10 +312,10 @@ function enemyArt(o) {
   }
 }
 function drawCombatEffects() {
-  if(state.zone==='crypt'){
+  if(enemies.length){
     for(const o of enemies){
-      if(!o.hp) continue;
-      const x=Math.round(o.x)-cameraX,y=Math.round(o.y)-cameraY+(o.kind==='rat'?-14:o.kind==='warden'?-40:-34);
+      if(!o.hp||!visible.includes(o)) continue;
+      const x=Math.round(o.x)-cameraX,y=Math.round(o.y)-cameraY+(o.kind==='rat'||o.kind==='wolf'?-19:o.kind==='warden'?-40:-34);
       if(o.hp<o.maxHp){
         box(x-9,y,19,4,ink);box(x-8,y+1,17,2,'#513335');
         box(x-8,y+1,Math.ceil(17*o.hp/o.maxHp),2,'#be503e');

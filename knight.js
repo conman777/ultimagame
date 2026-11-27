@@ -2,6 +2,11 @@ const costumes = {
   hero: ['#4a1119','#821c2b','#be2936','#f05b50','#574027','#b17c39','#f5c46d'],
   guard:['#142331','#294454','#426b80','#6e9aab','#34353a','#686a70','#a3a4a3'],
   monk: ['#322118','#61432b','#946840','#bb905f','#674121','#a77a48','#d4a871'],
+  ranger:['#102d27','#255a42','#417852','#9ebd73','#2d3225','#8e6342','#dea874'],
+  smith:['#2a262c','#503f3d','#865d43','#ba8b5d','#382921','#775440','#cca876'],
+  herbalist:['#2d213b','#4e375c','#72517e','#c09cbf','#321f29','#542f4a','#d3a16d'],
+  brigand:['#291b23','#503039','#774536','#ac7762','#3f2421','#574032','#c99660'],
+  captain:['#2d1824','#53253c','#813b4e','#d79559','#463b34','#786a59','#e9b260'],
   host: ['#203426','#325a3d','#578453','#8ba16a','#3f2618','#72432a','#b27a4b']
 };
 
@@ -11,7 +16,7 @@ function person(x,y,o,showcase=false) {
   const [deep,shade,cloth,glint,root,hair,gold]=colors;
   const turn=o.dir===3?-1:1, back=o.dir===1&&!showcase;
   const step=o.combatMode&&!o.walk?2:[0,2,0,-2][o.walk||0], bob=Math.abs(step)?1:0;
-  const armored=role==='hero'||role==='guard';
+  const armored=['hero','guard','captain'].includes(role)||o.equip?.armor==='Plate Mail';
   const X=a=>x+turn*a, Y=b=>y+b;
   const P=(p,c,edge=ink)=>poly(p.map(([a,b])=>[X(a),Y(b)]),c,edge);
   const L=(a,b,c,d,color)=>line(X(a),Y(b),X(c),Y(d),color);
@@ -49,14 +54,19 @@ function person(x,y,o,showcase=false) {
   }
   P([[2,-19],[5,-19],[7,-16],[8,-13],[7,-11],[5,-12],[5,-15]],armored?'#8998a7':cloth);
   D(5,-18,armored?'#f1e5ce':glint); D(7,-12,'#dc9f69'); D(6,-12,'#f5bf83');
-  if(role==='hero'&&o.equip?.weapon==='Shortbow'){
+  if(role==='ranger'){
+    P([[-11,-8],[-16,-25],[-12,-27],[-7,-13],[-7,-8]],'#774b30');
+    for(const i of [-15,-13,-11]){L(i,-24,i-2,-30,'#e8d4a4');D(i-2,-30,'#fff0b5');}
+    L(-6,-20,3,-12,'#533821');D(1,-13,'#ffe2a6');
+  }
+  if(items[o.equip?.weapon]?.ranged){
     const reach=o.combatMode?13:8;
     P([[reach-2,-23],[reach+4,-20],[reach+7,-14],[reach+6,-8],[reach,-3],
       [reach+3,-9],[reach+5,-14],[reach+3,-18]],'#a76b3d');
     L(reach-2,-22,reach,-4,'#dec99c');
     L(reach+2,-20,reach+5,-16,'#f5c17c');
     D(reach+5,-13,'#f1b96e');
-  }else if(role==='hero'&&o.equip?.weapon){
+  }else if(o.equip?.weapon){
     const blade=o.equip.weapon==='Blessed Blade'?'#e6bd6a':o.equip.weapon==='Steel Sword'?'#c5dadd':'#82a7c6';
     if(o.combatMode){
       P([[6,-13],[13,-13],[21,-17],[20,-14],[14,-10],[6,-10]],blade);
@@ -71,20 +81,20 @@ function person(x,y,o,showcase=false) {
     P([[10,-23],[9,-27],[11,-29],[12,-25],[15,-25],[14,-22],[11,-21]],'#aebac4');
     L(11,-27,10,-24,'#f5f2df'); D(13,-24,'#f5f2df');
   }
-  if(showcase||role==='guard'||role==='hero'&&o.combatMode&&o.equip.shield){
+  if(showcase||role==='guard'||o.combatMode&&o.equip?.shield){
     P([[-9,-18],[-5,-16],[-4,-12],[-5,-8],[-8,-5],[-11,-8],[-12,-15]],o.equip?.shield==='Oak Shield'?'#92613b':'#5b748f');
     L(-11,-14,-9,-17,'#ebe1a8'); L(-11,-13,-10,-9,'#b9cdd2'); L(-10,-8,-8,-6,'#b5a471');
     D(-8,-13,'#f4cb61'); D(-7,-12,'#f4cb61'); D(-8,-11,'#f4cb61'); D(-9,-12,'#f4cb61');
   }
   const top=-27+bob;
   P([[-11,top+1],[-9,top-1],[-5,top-1],[-2,top+1],[-1,top+4],[-2,top+7],[-4,top+9],[-7,top+8],[-10,top+6]],root);
-  if(role==='guard'){
+  if(role==='guard'||role==='captain'){
     P([[-10,top+2],[-8,top],[-5,top],[-2,top+2],[-2,top+6],[-6,top+5],[-9,top+6]],'#8b9aa4',null);
     L(-9,top+2,-6,top+1,'#edeadc'); L(-8,top+4,-3,top+5,'#303744');
   }else if(role==='host'){
     P([[-11,top+2],[-9,top],[-5,top-1],[-2,top+1],[-3,top+3],[-6,top+2],[-9,top+6],[-11,top+5]],'#d8c3a1');
     L(-9,top+2,-6,top+1,'#fff0c5');
-  }else if(role==='monk'){
+  }else if(['monk','ranger','brigand','herbalist'].includes(role)){
     P([[-10,top+2],[-9,top],[-6,top],[-3,top+2],[-2,top+5],[-6,top+3],[-8,top+8],[-10,top+6]],shade,null);
     L(-9,top+1,-6,top+1,glint);
   }else{
@@ -97,11 +107,24 @@ function person(x,y,o,showcase=false) {
     if(role==='monk') L(-6,top+7,-4,top+8,'#b19e82');
     if(role==='guard') L(-6,top+7,-4,top+8,'#82919a');
   }
+  if(role==='captain'){
+    P([[-10,top+1],[-8,top-2],[-5,top-3],[-2,top-2],[1,top+1],
+      [0,top+5],[-2,top+7],[-7,top+7],[-10,top+4]],'#857f80');
+    L(-9,top+1,-5,top-1,'#ead1a3');L(-10,top+3,0,top+3,'#423238');
+    L(-7,top+4,-3,top+4,ink);D(-3,top+3,'#e6a55e');
+    P([[-9,top-1],[-12,top-5],[-17,top-5],[-13,top-8],[-9,top-7],[-6,top-2]],'#8b3542');
+    L(-14,top-6,-10,top-6,'#d66b58');
+    L(-4,-19,0,-17,'#d7b277');L(3,-18,6,-16,'#d7b277');
+  }
+  if(role==='ranger'||role==='brigand'){
+    P([[-11,top+5],[-12,top+1],[-9,top-3],[-4,top-3],[0,top+1],[-2,top+3],[-6,top+2],[-8,top+5],[-8,top+8]],shade);
+    L(-10,top+1,-7,top-2,glint);D(-4,top-2,cloth);
+  }
 }
 
 function portrait(role) {
   const [deep,shade,cloth,glint,root,hair,gold]=costumes[role];
-  const monk=role==='monk', host=role==='host', guard=role==='guard';
+  const monk=role==='monk', host=role==='host', guard=role==='guard', smith=role==='smith';
   return art(58,70,()=>{
     poly([[0,69],[0,21],[5,10],[13,4],[22,0],[35,0],[45,5],[53,13],[57,23],[57,69]],'#614422',ink);
     poly([[3,66],[3,22],[8,12],[16,6],[24,3],[34,3],[44,8],[51,15],[54,24],[54,66]],'#d0aa62','#382315');
@@ -134,7 +157,7 @@ function portrait(role) {
     line(30,32,29,37,'#f2c599'); line(30,39,33,39,'#85513d');
     line(27,43,33,43,'#683e37'); box(28,44,4,1,'#e6a17b');
     line(26,46,31,47,'#bc805f'); box(30,47,4,1,'#e2a57b');
-    if(monk || guard){
+    if(monk||guard||smith){
       poly([[21,37],[23,40],[28,41],[33,40],[36,38],[40,37],[39,45],[35,50],[30,52],[24,48]],monk?'#927c66':'#5f4537');
       line(22,41,25,46,monk?'#b9aa8c':'#966f50'); line(27,46,30,50,monk?'#d3c0a0':'#886349');
       line(33,45,34,49,monk?'#ad977e':'#926c51'); line(27,43,33,43,'#492e23');
@@ -160,6 +183,28 @@ function portrait(role) {
       line(11,57,18,54,'#ced0bd'); line(12,61,20,59,'#d9d9c7');
       poly([[38,51],[45,53],[49,57],[50,63],[42,62],[39,57]],'#748393','#384451');
       line(42,54,47,57,'#bcc6c3');
+    }else if(role==='ranger'||role==='herbalist'){
+      const ranger=role==='ranger';
+      poly([[13,46],[11,33],[11,24],[15,16],[23,10],[34,9],[43,15],[46,25],
+        [44,35],[42,25],[37,19],[30,17],[23,19],[18,26],[17,36],[20,47]],shade,ink);
+      line(13,30,15,20,cloth);line(15,20,23,13,glint);line(23,13,34,12,cloth);
+      line(36,13,43,20,glint);line(18,38,19,45,cloth);
+      line(21,51,28,59,glint);line(38,51,33,59,glint);
+      if(ranger){
+        line(48,62,52,35,'#b18957');line(47,59,48,34,'#d9be89');
+        box(48,34,4,2,'#ede0a8');box(50,38,3,2,'#e6d49b');
+        box(29,59,4,3,'#d9a75e');
+      }else{
+        oval(30,58,4,4,'#d3aa62');oval(30,58,2,2,'#8bbeb5');
+        box(40,39,2,4,'#f0d4aa');
+      }
+    }else if(smith){
+      poly([[13,34],[13,22],[20,15],[28,12],[37,13],[42,19],[44,28],[39,25],
+        [36,21],[28,20],[23,22],[18,29],[18,37]],hair,ink);
+      line(17,24,23,17,gold);line(26,16,36,16,'#b99363');
+      line(20,52,25,59,'#a37a57');line(39,52,36,59,'#c99b67');
+      poly([[13,63],[23,55],[29,59],[36,59],[42,54],[48,63]],'#633f2d',ink);
+      box(26,58,2,2,'#d2a763');box(36,58,2,2,'#d2a763');
     }else{
       poly([[12,31],[15,19],[19,14],[28,11],[35,12],[41,15],[44,23],[41,26],[37,20],[34,18],[26,21],[20,26],[18,35],[20,44],[18,50],[13,44]],hair,root);
       line(15,30,19,21,gold); line(19,21,30,15,gold); line(32,15,38,17,gold);
@@ -178,4 +223,4 @@ function portrait(role) {
     for(const x of [5,52]){box(x-1,64,3,3,'#f6d286');box(x,65,1,1,'#a8753b');}
   });
 }
-const portraits = Object.fromEntries(['monk','guard','host'].map(role=>[role,portrait(role)]));
+const portraits = Object.fromEntries(['monk','guard','host','ranger','smith','herbalist'].map(role=>[role,portrait(role)]));
