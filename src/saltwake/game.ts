@@ -7,6 +7,7 @@ import { drawProp } from './props-art';
 import { muted, sound, toggleSound, unlock } from './sound';
 import { swingLength } from './sprites';
 import { drawGround } from './terrain-art';
+import { touchControls } from './touch';
 import { bagLatch, book, button, closeBox, cursor, equipment, frame as stoneFrame, icon, inventory, itemBox,
   lighting, pack, paper, pocket, slotBox, slotHint, vitals, within, type Box, type Light } from './ui';
 import { canStep, clamp, cryptStair, distance, gate, ground as worldGround, headland, height, inside, project,
@@ -101,7 +102,10 @@ let messages: Message[] = [], banner = '', bannerUntil = 0;
 let controls: (Box & { run: () => void })[] = [];
 let drag: { id: number; entry: Pack; start: Point; moved: boolean } | null = null, swallowClick = false;
 let steer: { id: number; button: number; since: number; origin: Point; dragged: boolean } | null = null;
+let canvasTouch: (Point & { id: number; moved: boolean }) | null = null;
+let suppressTouchClick = false;
 const keys = new Set<string>(), mouse = { x: 0, y: 0, shown: false };
+const touch = touchControls(command);
 const cameraAt = (p: Anchor) => {
   const at = project(p.x, p.y, p.z);
   return { x: width * .54 - at.x, y: height * .55 - at.y };
@@ -236,7 +240,7 @@ function walkTo(target: Anchor, run?: () => void) {
 function beginJump() {
   if (leap) return;
   const keyboard = inputMotion();
-  const pointerAim = steer && !keyboard.x && !keyboard.y ? steeringMotion() : undefined;
+  const pointerAim = !keyboard.x && !keyboard.y ? (steer ? steeringMotion() : touch.motion()) : undefined;
   const m = pointerAim ?? keyboard;
   if (!m.x && !m.y && path.length) { m.x = path[0].x - hero.x; m.y = path[0].y - hero.y; }
   const len = Math.hypot(m.x, m.y);
@@ -341,10 +345,11 @@ function cast(index: number) {
   if (index === 3 && !tempestLearned) { announce('Read the Belfry Tome to learn Tempest Arc.'); return; }
   if (mana < spell.cost) { announce('Not enough MANA.'); return; }
   if (index === 1 && hero.hp === maxHits) { announce('Your HITS are full.'); return; }
+  const pointed = !touch.active || mouse.shown ? pointedEnemy() : undefined;
   if (index === 3) {
     const canTarget = (e: Enemy) => e.body.hp > 0 && distance(hero, e.body) < 7 &&
       Math.abs(hero.z - e.body.z) <= 8 && clearShot(hero, e.body);
-    const priority = selected ?? pointedEnemy();
+    const priority = selected ?? pointed;
     const target = priority && canTarget(priority) ? priority : zoneEnemies[zone].filter(canTarget)
       .sort((a, b) => distance(hero, a.body) - distance(hero, b.body))[0];
     if (!target) { announce('No foe in reach of Tempest Arc.'); return; }
@@ -359,7 +364,7 @@ function cast(index: number) {
   }
   mana -= spell.cost;
   if (index === 0) {
-    const target = selected?.body ?? pointedEnemy()?.body;
+    const target = selected?.body ?? pointed?.body;
     const angle = hero.direction * Math.PI / 4;
     const fallback = { x: hero.x + Math.cos(angle) + Math.sin(angle) / 2, y: hero.y + Math.cos(angle) - Math.sin(angle) / 2 };
     const aim = target ?? (mouse.shown && !overlay ? unproject(mouse.x, mouse.y, view) : fallback);
@@ -387,6 +392,7 @@ function enterZone(next: Zone, position: Point) {
   Object.assign(camera, cameraAt(hero));
   Object.assign(view, camera);
   stop();
+  touch.release();
   melee = steer = leap = arc = null;
   air = swingCooldown = frozenUntil = punch.until = 0;
   projectiles = [];
@@ -611,15 +617,17 @@ function update(dt: number) {
       let m = inputMotion();
       const keyMove = !!(m.x || m.y);
       const mouseMove = steer && !keyMove ? steeringMotion() : undefined;
+      const stickMove = !keyMove && !mouseMove ? touch.motion() : undefined;
       if (keyMove) stop();
       else if (mouseMove) m = mouseMove;
+      else if (stickMove) { stop(); m = stickMove; }
       else {
         if (selected?.body.hp && !path.length && distance(hero, selected.body) > 1.48) path = route(hero, selected.body, 1.37);
         while (path.length && distance(hero, path[0]) < .055) path.shift();
         if (path.length) m = { x: path[0].x - hero.x, y: path[0].y - hero.y };
       }
-      const sprint = keys.has('shift') || mouseMove?.running;
-      const speed = sprint ? 6.15 : mouseMove ? 2.8 : 4.35;
+      const sprint = keys.has('shift') || mouseMove?.running || stickMove?.running;
+      const speed = sprint ? 6.15 : mouseMove ? 2.8 : 4.35 * (stickMove?.strength ?? 1);
       const inputScale = keyMove ? 100 : 1;
       if (move(hero, m.x * inputScale, m.y * inputScale, dt, speed)) {
         stepClock -= dt;
@@ -820,47 +828,59 @@ function reset() {
   announce('A new tide rises.');
 }
 
-function action(b: Box, text: string, run: () => void, enabled = true) {
-  button(b, text, mouse, enabled);
+function action(b: Box, text: string, run: () => void, enabled = true, size = 9) {
+  button(b, text, mouse, enabled, size);
   if (enabled) controls.push({ ...b, run });
 }
 
 function paintDialogue() {
   if (!dialogue) return;
   const { actor: npc, line } = dialogue, p = screen(npc, view);
-  const x = clamp(p.x, 136, width - 136), y = clamp(p.y - 114, 12, height - 94);
+  const panel = { x: 25, y: 37, w: 430, h: 220 };
+  const x = touch.active ? width / 2 : clamp(p.x, 136, width - 136);
+  const y = touch.active ? panel.y + 10 : clamp(p.y - 114, 12, height - 94);
   const name = names[npc.role as keyof typeof names];
-  label(name, x, y, '#f6c586', 12, 'center');
-  const lines = wrap(line, 252);
-  lines.forEach((row, i) => label(row, x, y + 13 + i * 10, '#f7e3b5', 11, 'center'));
-  const yy = y + 16 + lines.length * 10;
+  if (touch.active) {
+    stoneFrame(panel, name, mouse, true, 14);
+    controls.push({ ...closeBox(panel, true), run: closeAll });
+  } else label(name, x, y, '#f6c586', 12, 'center');
+  const lines = wrap(line, touch.active ? 192 : 252);
+  lines.forEach((row, i) => label(row, x, y + (touch.active ? 31 + i * 17 : 13 + i * 10),
+    '#f7e3b5', touch.active ? 14 : 11, 'center'));
+  const yy = touch.active ? panel.y + 114 : y + 16 + lines.length * 10;
+  const reply = (w: number, text: string, run: () => void, next = false) => {
+    const b = touch.active ? { x: x - 174, y: yy + (next ? 46 : 0), w: 348, h: 42 }
+      : { x: x - w / 2, y: yy + (next ? 17 : 0), w, h: 13 };
+    action(b, text, run, true, touch.active ? 14 : 9);
+  };
   const goodbye = () => { dialogue = null; };
-  if (npc === kael) action({ x: x - 56, y: yy, w: 112, h: 13 }, 'Show me thy wares.', () => {
+  if (npc === kael) reply(112, 'Show me thy wares.', () => {
     dialogue = null;
     overlay = 'shop';
   });
-  else if (npc === ivo && count('Sunken Bell Clapper')) action({ x: x - 59, y: yy, w: 118, h: 13 }, 'Return the Clapper', finishCatacombs);
-  else if (npc === ivo && count('Tidebell')) action({ x: x - 53, y: yy, w: 106, h: 13 }, 'Return the Tidebell', finishChapter);
-  else if (npc === mara && !seaFound) action({ x: x - 65, y: yy, w: 130, h: 13 }, 'What lies beyond the quay?', () => {
+  else if (npc === ivo && count('Sunken Bell Clapper')) reply(118, 'Return the Clapper', finishCatacombs);
+  else if (npc === ivo && count('Tidebell')) reply(106, 'Return the Tidebell', finishChapter);
+  else if (npc === mara && !seaFound) reply(130, 'What lies beyond the quay?', () => {
     dialogue = { actor: mara, line: 'Three stone piers mark the old crossing. Face down and left, then leap from the edge. The far chest is thine.' };
   });
-  action({ x: x - 27, y: yy + (npc === kael || npc === ivo && (count('Tidebell') || count('Sunken Bell Clapper')) || npc === mara && !seaFound ? 17 : 0), w: 54, h: 13 },
-    'Farewell', goodbye);
+  const hasReply = npc === kael || npc === ivo && !!(count('Tidebell') || count('Sunken Bell Clapper')) || npc === mara && !seaFound;
+  reply(54, 'Farewell', goodbye, hasReply);
 }
 
 function paintBook(open: Overlay) {
   const { x, y, w } = book;
   const title = open === 'chronicle' ? 'CHRONICLE  /  THE BELL BELOW' : open === 'spells' ? 'PAGAN SPELLBOOK' : 'KAEL’S WARES';
-  stoneFrame(book, title.replace('’', "'"), mouse);
-  controls.push({ ...closeBox(book), run: closeAll });
+  stoneFrame(book, title.replace('’', "'"), mouse, touch.active);
+  controls.push({ ...closeBox(book, touch.active), run: closeAll });
   if (open === 'shop') {
     label(count('Crowns') + ' crowns in purse', x + 18, y + 32, '#dfb578');
     for (const [i, ware] of wares.entries()) {
-      const yy = y + 50 + 17 * i, price = items[ware].price!;
+      const yy = y + 50 + (touch.active ? 28 : 17) * i, price = items[ware].price!;
       icon(ware, x + 25, yy + 5);
       label(ware, x + 40, yy + 2, '#e8d7b7');
       const owned = !!items[ware].slot && !!count(ware);
-      action({ x: x + w - 69, y: yy - 1, w: 52, h: 13 }, owned ? 'Owned' : price + ' crowns', () => {
+      action({ x: x + w - (touch.active ? 103 : 69), y: yy - (touch.active ? 7 : 1),
+        w: touch.active ? 86 : 52, h: touch.active ? 25 : 13 }, owned ? 'Owned' : price + ' crowns', () => {
         if (count('Crowns') < price || items[ware].slot && count(ware)) return;
         spend('Crowns', price);
         add(ware);
@@ -877,7 +897,7 @@ function paintBook(open: Overlay) {
       label((i + 1) + '  ' + spell.name, x + 19, yy, '#e8cc9c');
       wrap(spell.detail, 147).forEach((row, n) => label(row, x + 19, yy + 12 + n * 9, '#cbd0c7'));
       const learned = i !== 3 || tempestLearned;
-      action({ x: x + w - 78, y: yy + 2, w: 60, h: 16 }, learned ? spell.cost + ' MANA' : 'Sealed', () => {
+      action({ x: x + w - 78, y: yy + 2, w: 60, h: touch.active ? 28 : 16 }, learned ? spell.cost + ' MANA' : 'Sealed', () => {
         cast(i);
         closeAll();
       }, learned && mana >= spell.cost);
@@ -909,10 +929,11 @@ function paintBook(open: Overlay) {
   chapter('CHAPTER I  /  THE TIDEBELL' + (returned ? '   COMPLETE' : ''), 31, first);
   chapter('CHAPTER II  /  THE SUNKEN CATACOMBS' + (clapperReturned ? '   COMPLETE' : ''), 108, second);
   label((seaFound ? '+' : '-') + '  Sea stacks / Gilded chest', x + 17, y + 186, seaFound ? '#a3c792' : '#bdad8a');
-  label('Space jump   F strike   1-4 cast   M spells', x + 17, y + 199, '#a7b7b9');
-  action({ x: x + 17, y: y + 213, w: 63, h: 16 }, 'Save F5', save);
-  action({ x: x + 87, y: y + 213, w: 63, h: 16 }, 'Load F9', load);
-  action({ x: x + 157, y: y + 213, w: 87, h: 16 }, resetArmed ? 'Confirm reset' : 'Reset', reset);
+  if (!touch.active) label('Space jump   F strike   1-4 cast   M spells', x + 17, y + 199, '#a7b7b9');
+  const row = { y: y + (touch.active ? 201 : 213), h: touch.active ? 29 : 16 };
+  action({ x: x + 17, w: 63, ...row }, touch.active ? 'Save' : 'Save F5', save);
+  action({ x: x + 87, w: 63, ...row }, touch.active ? 'Load' : 'Load F9', load);
+  action({ x: x + 157, w: 87, ...row }, resetArmed ? 'Confirm reset' : 'Reset', reset);
 }
 
 const inspection: Record<Prop['kind'], string> = {
@@ -1097,7 +1118,7 @@ function draw(dt: number) {
   if (paperOpen) {
     const weight = bag.reduce((sum, i) => sum + i.count * (items[i.item].weight ?? 0), 0) +
       Object.values(gear).reduce((sum, item) => sum + (item && !count(item) ? items[item].weight ?? 0 : 0), 0);
-    equipment(gear, hero.hp, mana, xp, armor(), weight, mouse);
+    equipment(gear, hero.hp, mana, xp, armor(), weight, mouse, touch.active);
     slotHint(gear, mouse);
     gearSlots.forEach((slot, i) => {
       const item = gear[slot];
@@ -1107,16 +1128,16 @@ function draw(dt: number) {
         sound('item');
       } });
     });
-    controls.push({ ...bagLatch, run: () => { packOpen = !packOpen; } }, { ...closeBox(paper), run: () => { paperOpen = false; } });
+    controls.push({ ...bagLatch, run: () => { packOpen = !packOpen; } }, { ...closeBox(paper, touch.active), run: () => { paperOpen = false; } });
   }
   if (packOpen) {
-    inventory(bag, gear, mouse, drag?.moved ? drag.entry : undefined);
-    controls.push({ ...closeBox(pack), run: () => { packOpen = false; } });
+    inventory(bag, gear, mouse, drag?.moved ? drag.entry : undefined, touch.active);
+    controls.push({ ...closeBox(pack, touch.active), run: () => { packOpen = false; } });
   }
   const district = dungeon ? hero.x >= 27 ? 'Submerged Belfry Vault' : 'The Sunken Catacombs' : insideLast ? 'Gothic Sanctuary' : hero.x >= 37 ? 'The Black Ridge' : hero.x >= 24 ? 'Sunken Barrow' :
     hero.x >= 13 ? 'Upper Courtyard' : hero.y >= 19 && hero.x < 9.2 ? 'Sea Stacks' : 'Saltwake Landing';
   label(district, 11, 11, '#ebcea0');
-  label(combat ? 'F strike   1 flame   2 mend   3 light' + (tempestLearned ? '   4 arc' : '') :
+  if (!touch.active) label(combat ? 'F strike   1 flame   2 mend   3 light' + (tempestLearned ? '   4 arc' : '') :
     clapperReturned ? 'Chapter II complete   J chronicle' : 'J chronicle   B gear   I pack   Space jump',
     11, height - 16, '#cdbfa6');
   vitals(hero.hp, mana);
@@ -1131,6 +1152,7 @@ function frame(now: number) {
     time += dt;
     update(dt);
   }
+  touch.setModal(isModal());
   draw(now < frozenUntil ? 0 : dt);
   requestAnimationFrame(frame);
 }
@@ -1139,37 +1161,42 @@ function pointer(e: MouseEvent) {
   const b = canvas.getBoundingClientRect();
   mouse.x = Math.floor((e.clientX - b.left) * width / b.width);
   mouse.y = Math.floor((e.clientY - b.top) * height / b.height);
-  mouse.shown = true;
+  mouse.shown = (e as PointerEvent).pointerType !== 'touch';
 }
 
-function hits(a: Actor, fallen = false) {
+function hits(a: Actor, fallen = false, padding = 0) {
   const p = screen(a, view);
-  return Math.abs(mouse.x - p.x) < (fallen ? 16 : 11) && mouse.y > p.y - (fallen ? 7 : 49) && mouse.y < p.y + 6;
+  return Math.abs(mouse.x - p.x) < (fallen ? 16 : 11) + padding &&
+    mouse.y > p.y - (fallen ? 7 : 49) - padding && mouse.y < p.y + 6 + padding;
 }
 
-function pointedEnemy() {
-  return zoneEnemies[zone].filter(e => e.body.hp > 0 && hits(e.body)).sort((a, b) => depth(b.body) - depth(a.body))[0];
+function pointedEnemy(padding = 0) {
+  return zoneEnemies[zone].filter(e => e.body.hp > 0 && hits(e.body, false, padding)).sort((a, b) => depth(b.body) - depth(a.body))[0];
 }
 
-function pointedLocal() {
+function pointedLocal(padding = 0) {
   if (zone !== 'headland') return;
-  return townspeople.filter(a => hits(a)).sort((a, b) => depth(b) - depth(a))[0];
+  return townspeople.filter(a => hits(a, false, padding)).sort((a, b) => depth(b) - depth(a))[0];
 }
 
-function pointedCorpse() {
-  return zoneEnemies[zone].find(e => !e.body.hp && !e.claimed && hits(e.body, true));
+function pointedCorpse(padding = 0) {
+  return zoneEnemies[zone].find(e => !e.body.hp && !e.claimed && hits(e.body, true, padding));
 }
 
-function pointedProp() {
+const actionable = (p: Prop) => ['gate', 'chest', 'stairs', 'lever', 'tome', 'portcullis'].includes(p.kind);
+const propVisible = (p: Prop) => p.kind !== 'roof' && !(insideLast && p.cutaway) &&
+  !(!insideLast && (['altar', 'books'].includes(p.kind) || p.id === 'sanctuary' || p === cryptStair));
+
+function padded(b: Box, n: number): Box {
+  return { x: b.x - n, y: b.y - n, w: b.w + 2 * n, h: b.h + 2 * n };
+}
+
+function pointedProp(padding = 0) {
   return zoneProps[zone].filter(p => {
-    if (p.kind === 'roof' || p.cutaway && insideLast || !insideLast && ['altar', 'books'].includes(p.kind) ||
-        (p.id === 'sanctuary' || p === cryptStair) && !insideLast) return false;
+    if (!propVisible(p) || padding && !actionable(p)) return false;
     const at = project(p.x, p.y, p.z), [w, h] = bounds[p.kind] ?? [6, 12];
-    return within(mouse, { x: at.x + view.x - w, y: at.y + view.y - h, w: 2 * w, h: h + 7 });
-  }).sort((a, b) => {
-    const priority = (p: Prop) => ['gate', 'chest', 'stairs', 'lever', 'tome', 'portcullis'].includes(p.kind) ? 1 : 0;
-    return priority(b) - priority(a) || depth(b) - depth(a);
-  })[0];
+    return within(mouse, padded({ x: at.x + view.x - w, y: at.y + view.y - h, w: 2 * w, h: h + 7 }, padding));
+  }).sort((a, b) => Number(actionable(b)) - Number(actionable(a)) || depth(b) - depth(a))[0];
 }
 
 function walkToPointer() {
@@ -1190,37 +1217,71 @@ function closeAll() {
   overlay = dialogue = drag = steer = null;
 }
 
-const itemAtMouse = () => bag.slice().reverse().find(entry => within(mouse, itemBox(entry)));
+function itemAtMouse(isTouch = false) {
+  const topmost = bag.slice().reverse().find(entry => within(mouse, itemBox(entry)));
+  if (topmost || !isTouch) return topmost;
+  const centre = { x: mouse.x - pocket.x, y: mouse.y - pocket.y };
+  return bag.filter(entry => within(mouse, padded(itemBox(entry), 6)))
+    .sort((a, b) => distance(centre, a) - distance(centre, b))[0];
+}
+
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') {
+    if (canvasTouch?.id !== e.pointerId) return;
+    if (Math.hypot(e.clientX - canvasTouch.x, e.clientY - canvasTouch.y) > 6) canvasTouch.moved = true;
+  }
   pointer(e);
   if (steer?.id === e.pointerId) {
     if (!(e.buttons & (steer.button === 2 ? 2 : 1))) steer = null;
     else if (distance(mouse, steer.origin) > 4) steer.dragged = true;
   }
-  if (drag && distance(mouse, drag.start) > 3) drag.moved = true;
+  if (drag?.id === e.pointerId && (e.pointerType === 'touch' ? canvasTouch?.moved : distance(mouse, drag.start) > 3)) drag.moved = true;
 });
 canvas.addEventListener('pointerleave', () => { mouse.shown = false; });
 canvas.addEventListener('pointerdown', e => {
+  const isTouch = e.pointerType === 'touch';
+  if (isTouch && canvasTouch) return;
   pointer(e);
   unlock();
   swallowClick = false;
-  if (!isModal() && !steer && (e.button === 2 || e.button === 0 &&
+  suppressTouchClick = isTouch;
+  if (isTouch) {
+    canvasTouch = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+  }
+  if (!isTouch && !isModal() && !steer && (e.button === 2 || e.button === 0 &&
     !hits(hero) && !pointedLocal() && !pointedEnemy() && !pointedCorpse() && !pointedProp())) {
     stop();
     steer = { id: e.pointerId, button: e.button, since: performance.now(), origin: { ...mouse }, dragged: false };
     canvas.setPointerCapture(e.pointerId);
     return;
   }
-  if (e.button !== 0 || !packOpen || !within(mouse, pocket)) return;
-  const entry = itemAtMouse();
+  if (e.button !== 0 || !packOpen || !within(mouse, padded(pocket, isTouch ? 6 : 0))) return;
+  const entry = itemAtMouse(isTouch);
   if (!entry) return;
   drag = { id: e.pointerId, entry, start: { ...mouse }, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
-canvas.addEventListener('lostpointercapture', () => { drag = steer = null; });
-canvas.addEventListener('pointercancel', () => { drag = steer = null; });
+function cancelPointer(e: PointerEvent) {
+  if (canvasTouch?.id === e.pointerId) canvasTouch = null;
+  if (drag?.id === e.pointerId) drag = null;
+  if (steer?.id === e.pointerId) steer = null;
+}
+canvas.addEventListener('lostpointercapture', cancelPointer);
+canvas.addEventListener('pointercancel', cancelPointer);
 canvas.addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch') {
+    if (canvasTouch?.id !== e.pointerId) return;
+    const moved = canvasTouch.moved || Math.hypot(e.clientX - canvasTouch.x, e.clientY - canvasTouch.y) > 6;
+    canvasTouch = null;
+    pointer(e);
+    const entry = drag?.id === e.pointerId ? drag.entry : undefined;
+    drag = null;
+    if (!moved) primaryAction(true);
+    else if (entry) drop(entry);
+    return;
+  }
   if (steer?.id === e.pointerId) {
     pointer(e);
     const { button, since, dragged } = steer;
@@ -1236,6 +1297,11 @@ canvas.addEventListener('pointerup', e => {
   drag = null;
   if (!moved) return;
   swallowClick = true;
+  drop(entry);
+});
+
+function drop(entry: Pack) {
+  if (!bag.includes(entry)) return;
   if (within(mouse, pocket)) {
     entry.x = clamp(mouse.x - pocket.x, 10, pocket.w - 10);
     entry.y = clamp(mouse.y - pocket.y, 10, pocket.h - 10);
@@ -1243,22 +1309,34 @@ canvas.addEventListener('pointerup', e => {
     bag.push(entry);
     sound('item');
   } else if (paperOpen && within(mouse, paper) && items[entry.item].slot) use(entry, false);
-});
+}
+
 canvas.addEventListener('click', e => {
+  if (suppressTouchClick || (e as PointerEvent).pointerType === 'touch') return;
   pointer(e);
-  if (swallowClick) return;
-  const hit = controls.find(b => within(mouse, b));
+  if (!swallowClick) primaryAction(false);
+});
+
+function primaryAction(isTouch: boolean) {
+  const hit = controls.find(b => within(mouse, b)) ?? (isTouch ? controls
+    .filter(b => within(mouse, padded(b, 9)))
+    .sort((a, b) => boxDistance(a) - boxDistance(b))[0] : undefined);
   if (hit) { hit.run(); return; }
   if (packOpen && within(mouse, pack)) {
-    const entry = itemAtMouse();
+    const entry = itemAtMouse(isTouch);
     if (entry) use(entry);
     return;
   }
   if (paperOpen && within(mouse, paper) || overlay && within(mouse, book)) return;
   if (isModal()) { closeAll(); return; }
 
-  const npc = pointedLocal();
-  const enemy = pointedEnemy();
+  let npc = pointedLocal(), enemy = pointedEnemy(), fallen = pointedCorpse(), mark = pointedProp();
+  if (isTouch && !npc && !enemy && !fallen && (!mark || !actionable(mark))) {
+    npc = pointedLocal(7);
+    enemy = pointedEnemy(7);
+    fallen = pointedCorpse(7);
+    mark = pointedProp(7) ?? mark;
+  }
   if (enemy && (!npc || depth(enemy.body) > depth(npc))) {
     if (leap) return;
     stop();
@@ -1268,7 +1346,6 @@ canvas.addEventListener('click', e => {
     return;
   }
   if (npc) { interact(npc, () => speak(npc)); return; }
-  const fallen = pointedCorpse();
   if (fallen) {
     interact(fallen.body, () => {
       fallen.claimed = true;
@@ -1284,30 +1361,55 @@ canvas.addEventListener('click', e => {
     });
     return;
   }
-  const mark = pointedProp();
   if (mark) {
     if (mark.kind === 'gate' && mark.open) {
       say(inspection.gate.replace('binds', 'once bound'), mark);
       const doorway = { x: gate.x, y: 8.25, z: gate.z };
       stop();
       if (!leap) walkTo(doorway);
-    } else if (['chest', 'gate', 'stairs', 'lever', 'portcullis', 'tome'].includes(mark.kind)) interact(mark, () => open(mark));
+    } else if (actionable(mark)) interact(mark, () => open(mark));
     else say(inspection[mark.kind].replaceAll('’', "'"), mark);
     return;
   }
   if (!hits(hero) && !leap) walkToPointer();
-});
+
+  function boxDistance(b: Box) {
+    return Math.hypot(mouse.x - clamp(mouse.x, b.x, b.x + b.w), mouse.y - clamp(mouse.y, b.y, b.y + b.h));
+  }
+}
+
+function act() {
+  if (leap) return;
+  const nearest = (a: Anchor, b: Anchor) => distance(hero, a) - distance(hero, b);
+  const foes = zoneEnemies[zone].filter(e => e.body.hp > 0 && Math.abs(hero.z - e.body.z) <= 5)
+    .sort((a, b) => nearest(a.body, b.body));
+  const enemy = foes[0];
+  if (enemy && distance(hero, enemy.body) <= (combat ? 3.4 : 1.52)) { strike(enemy); return; }
+  const objects = zoneProps[zone].filter(p => actionable(p) && propVisible(p) && !(p.kind === 'chest' && p.open));
+  const locals = zone === 'headland' ? townspeople : [];
+  const target = [...objects, ...locals].filter(p => distance(hero, p) < 2.15 && Math.abs(hero.z - p.z) <= 6)
+    .sort(nearest)[0];
+  if (target) interact(target, () => 'kind' in target ? open(target) : speak(target));
+  else strike(enemy);
+}
+
 canvas.addEventListener('dblclick', e => {
+  if (suppressTouchClick) return;
   pointer(e);
   if (!isModal() && hits(hero)) { stop(); paperOpen = true; }
 });
 
 window.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
+  if ((key === ' ' || key === 'enter') && e.target instanceof HTMLButtonElement && e.target.closest('.touch-ui')) return;
   if (key === ' ' || key.startsWith('arrow') || key === 'f5' || key === 'f9') e.preventDefault();
   keys.add(key);
   if (e.repeat) return;
   unlock();
+  command(key);
+});
+
+function command(key: string) {
   if (key === 'f5') save();
   if (key === 'f9') load();
   if (key === 'l') night = !night;
@@ -1328,12 +1430,13 @@ window.addEventListener('keydown', e => {
     stop();
   }
   if (isModal()) return;
+  if (key === 'act') act();
   if (key === 'c') { combat = !combat; if (!combat) stop(); }
   if (key === 'f' || key === 'enter') strike(selected);
   if (key === ' ') beginJump();
   if (['1', '2', '3', '4'].includes(key)) cast(Number(key) - 1);
-});
+}
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => { keys.clear(); drag = steer = null; });
+window.addEventListener('blur', () => { keys.clear(); drag = steer = canvasTouch = null; });
 
 requestAnimationFrame(frame);

@@ -1,0 +1,132 @@
+html, body, #game, canvas, .touch-ui, .touch-ui * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+.touch-ui, .touch-ui[hidden] { display: none; }
+
+#game.touch-mode {
+  --top: max(10px, env(safe-area-inset-top));
+  --right: max(12px, env(safe-area-inset-right));
+  --bottom: max(14px, env(safe-area-inset-bottom));
+  --left: max(12px, env(safe-area-inset-left));
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  display: grid;
+  grid-template: "utility utility" auto "field field" minmax(0, 1fr) "stick actions" auto / minmax(0, 1fr) minmax(0, 1fr);
+  color: #efdfb9;
+  background: radial-gradient(ellipse at center, #26262b, #15151c 66%, #101017);
+}
+
+.touch-mode canvas {
+  grid-area: field;
+  place-self: center;
+  width: min(calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)),
+    calc(1.6 * (100dvh - var(--top) - var(--bottom) - 176px)));
+  height: auto;
+  aspect-ratio: 8 / 5;
+  outline: 1px solid #51514d;
+  box-shadow: 0 0 0 3px #1b1b21, 0 8px 28px #08080e;
+}
+
+.touch-mode .touch-ui:not([hidden]) { display: grid; }
+.touch-mode.modal-open #touch-stick,
+.touch-mode.modal-open #touch-actions { visibility: hidden; }
+
+.touch-ui button {
+  box-sizing: border-box;
+  color: inherit;
+  font: 600 13px/1 system-ui, sans-serif;
+  cursor: pointer;
+  border: solid 2px;
+  border-color: #9b9d93 #36373c #303136 #848780;
+  border-radius: 6px 2px;
+  background:
+    repeating-linear-gradient(146deg, transparent 0 9px, #d0cead0d 10px, transparent 12px 19px),
+    linear-gradient(155deg, #42474a, #26272d 75%);
+  box-shadow: inset 0 0 0 1px #222229, inset 0 1px #babcb155, 0 2px 0 #0c0c12;
+  text-shadow: 0 1px #0c0c12;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-ui button:active, .touch-ui button[aria-pressed="true"], .touch-ui button[aria-expanded="true"] {
+  color: #fff2ce;
+  border-color: #bb9d69 #6d543f #523c31 #b39664;
+  background: linear-gradient(155deg, #4f453c, #27262a 75%);
+}
+
+#touch-utility { grid-area: utility; justify-self: end; grid-auto-flow: column; gap: 5px; }
+#touch-utility button, #touch-spells button { min-width: 44px; min-height: 44px; padding: 0 5px; }
+
+#touch-stick {
+  grid-area: stick;
+  place-self: end start;
+  box-sizing: border-box;
+  width: 104px;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 3px solid;
+  border-color: #777b76 #35383f #292b33 #686d67;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 18deg, #ffffff0d 0deg 8deg, transparent 8deg 45deg),
+    radial-gradient(circle, #24252c 0 43%, #11131a 45% 49%, #3f4347 51% 62%, #5b605f 64%, #282b31 70%);
+  box-shadow: inset 0 0 0 2px #25262c, 0 3px 8px #08080e;
+}
+
+#touch-stick span {
+  width: 44px;
+  aspect-ratio: 1;
+  border: 2px solid;
+  border-color: #b0ada0 #515256 #3c3e45 #929389;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #686d6b, #33363e 75%);
+  box-shadow: inset 0 0 0 2px #24262d, 0 3px 8px #0d0d14;
+  transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
+  pointer-events: none;
+}
+
+#touch-actions {
+  grid-area: actions;
+  place-self: end;
+  grid-template-columns: repeat(2, 56px);
+  grid-template-areas: ". cast" "act jump";
+  gap: 7px;
+}
+
+#touch-actions button { height: 54px; display: grid; align-content: center; gap: 3px; }
+#touch-actions button span { font-size: 20px; line-height: 18px; color: #ffdaa0; }
+#touch-actions button:nth-child(1) { grid-area: act; }
+#touch-actions button:nth-child(2) { grid-area: jump; }
+#touch-actions button:nth-child(3) { grid-area: cast; }
+#touch-spells { grid-area: field; place-self: end; grid-auto-flow: column; gap: 5px; z-index: 1; }
+
+@media (orientation: landscape) {
+  #game.touch-mode {
+    --rail: clamp(106px, 16vw, 150px);
+    grid-template: "stick field side" minmax(0, 1fr) / var(--rail) minmax(0, 1fr) var(--rail);
+    column-gap: 8px;
+  }
+
+  .touch-mode canvas { width: min(100%, calc(1.6 * (100dvh - var(--top) - var(--bottom)))); }
+  #touch-utility, #touch-actions, #touch-spells { grid-area: side; }
+  #touch-utility, #touch-spells { grid-template-columns: repeat(2, 1fr); grid-auto-flow: row; width: 100%; }
+  #touch-utility { place-self: start end; }
+  #touch-utility button, #touch-spells button { min-height: 34px; }
+  #touch-actions { grid-template-columns: repeat(2, 52px); }
+  #touch-spells { place-self: center end; }
+}
+
+@media (orientation: landscape) and (max-height: 364px) {
+  #touch-spells {
+    grid-area: field;
+    place-self: end center;
+    margin-bottom: 28px;
+    width: auto;
+    grid-template-columns: repeat(5, auto);
+  }
+}

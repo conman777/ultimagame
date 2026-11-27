@@ -10,7 +10,9 @@ export const pack = { x: 20, y: 50, w: 165, h: 163 };
 export const book = { x: 108, y: 28, w: 264, h: 244 };
 export const bagLatch = { x: paper.x + 93, y: paper.y + 157, w: 50, h: 19 };
 export const pocket = { x: pack.x + 16, y: pack.y + 55, w: 133, h: 81 };
-export const closeBox = (b: Box) => ({ x: b.x + b.w - 20, y: b.y + 7, w: 13, h: 13 });
+export const closeBox = (b: Box, touch = false) => touch
+  ? { x: b.x + b.w - 29, y: b.y + 4, w: 23, h: 21 }
+  : { x: b.x + b.w - 20, y: b.y + 7, w: 13, h: 13 };
 export const within = (p: Point, b: Box) => p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h;
 export const itemBox = ({ x, y }: Pack) => ({ x: pocket.x + x - 10, y: pocket.y + y - 9, w: 21, h: 20 });
 export const slotBox = (i: number) => ({ x: paper.x + 13 + i * 20, y: paper.y + 156, w: 18, h: 21 });
@@ -23,14 +25,15 @@ function bevel({ x, y, w, h }: Box, fill: string, light: string, dark: string) {
   rect(x + 1, y + h - 1, w - 1, 1, dark);
 }
 
-export function button(b: Box, text: string, mouse: Point, enabled = true) {
+export function button(b: Box, text: string, mouse: Point, enabled = true, size = 9) {
   const hot = enabled && within(mouse, b);
   bevel(b, hot ? '#585c54' : '#303839', hot ? '#a69f82' : '#697775', '#20242d');
-  label(text, b.x + b.w / 2, b.y + (b.h - 7) / 2, enabled ? (hot ? '#ffe2a0' : '#e5d3a7') : '#87867d', 9, 'center');
+  label(text, b.x + b.w / 2, b.y + (b.h - (size >= 14 ? 14 : 7)) / 2,
+    enabled ? (hot ? '#ffe2a0' : '#e5d3a7') : '#87867d', size, 'center');
 }
 
 const frames = new Map<string, HTMLCanvasElement>();
-export function frame(b: Box, title: string, mouse: Point) {
+export function frame(b: Box, title: string, mouse: Point, touch = false, titleSize = 12) {
   const { x, y, w, h } = b, key = w + '/' + h;
   let plate = frames.get(key);
   if (!plate) {
@@ -58,8 +61,8 @@ export function frame(b: Box, title: string, mouse: Point) {
   }
   rect(x + 3, y + 4, w, h, '#18202a');
   g.drawImage(plate, x, y);
-  label(title, x + w / 2, y + 10, '#f3dfaf', 12, 'center');
-  button(closeBox(b), '×', mouse);
+  label(title, x + w / 2, y + (titleSize >= 14 ? 6 : 10), '#f3dfaf', titleSize, 'center');
+  button(closeBox(b, touch), '×', mouse, true, touch ? 14 : 9);
 }
 
 export function icon(item: Item, x: number, y: number) {
@@ -227,9 +230,9 @@ function crystal(x: number, y: number, w: number, hits: number, mana: number) {
   rect(x+w/2-1,y+4,2,2,'#f5d693');
 }
 
-export function equipment(gear: Gear, hits: number, mana: number, xp: number, armor: number, weight: number, mouse: Point) {
+export function equipment(gear: Gear, hits: number, mana: number, xp: number, armor: number, weight: number, mouse: Point, touch: boolean) {
   const { x, y, w } = paper;
-  frame(paper, 'WARDEN', mouse);
+  frame(paper, 'WARDEN', mouse, touch);
   bevel({ x: x + 13, y: y + 32, w: 68, h: 120 }, '#3f4b53', '#212932', '#6c7775');
   for (let r = 35; r < 149; r += 5) line('#455059', x + 15, y + r, x + 78, y + r);
   if (!paperdollSprite(x + 14, y + 33, 66, 118)) portrait(x + 47, y + 142, gear);
@@ -283,11 +286,11 @@ const leather = bake(pack.w, pack.h, () => {
   }
 });
 
-export function inventory(entries: Pack[], gear: Gear, mouse: Point, dragged: Pack | undefined) {
+export function inventory(entries: Pack[], gear: Gear, mouse: Point, dragged: Pack | undefined, touch: boolean) {
   const { x, y, w } = pack;
   g.drawImage(leather, x, y);
   label('LEATHER PACK', x + w / 2, y + 22, '#f2d7a0', 11, 'center');
-  button(closeBox(pack), '×', mouse);
+  button(closeBox(pack, touch), '×', mouse, true, touch ? 14 : 9);
   for (const entry of entries) {
     if (entry === dragged) continue;
     const xx = pocket.x + entry.x, yy = pocket.y + entry.y;
@@ -296,7 +299,8 @@ export function inventory(entries: Pack[], gear: Gear, mouse: Point, dragged: Pa
     if (entry.count > 1) label(String(entry.count), xx + 10, yy + 5, '#eacb90', 9, 'right');
   }
   const hovered = dragged ?? entries.slice().reverse().find(entry => within(mouse, itemBox(entry)));
-  const text = hovered ? hovered.item + (Object.values(gear).includes(hovered.item) ? ' (Worn)' : '') : 'Click to use / drag to move';
+  const text = hovered ? hovered.item + (Object.values(gear).includes(hovered.item) ? ' (Worn)' : '') :
+    touch ? 'Tap to use / drag to move' : 'Click to use / drag to move';
   label(text, x + w / 2, y + 146, '#f5d4a0', 10, 'center');
   if (dragged) icon(dragged.item, mouse.x, mouse.y);
 }

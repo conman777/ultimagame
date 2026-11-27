@@ -41,6 +41,22 @@ The script defaults to the macOS Blender app. Set `BLENDER` to another Blender e
 
 Click people to speak and objects to inspect them. Enemy attack warnings give you time to step back or leap away. Click fallen foes to collect their loot. Mana returns gradually after combat. Point at a foe to aim Flame Bolt or use your facing when the pointer is off the playfield.
 
+### Mobile and touch
+
+Touch controls appear automatically on phones and tablets in iOS Safari and Android Chrome, in either orientation. On a touchscreen computer, tap the playfield to reveal them.
+
+| Control | Action |
+| --- | --- |
+| Left thumbstick | Steer in eight directions. Drag partway to walk or to the outer ring to run |
+| Jump | Leap while holding the stick in the direction you want to travel. Use the outer ring for longer jumps |
+| Act | Strike the closest enemy in combat or interact with a nearby person, chest, lever, or stair |
+| Cast | Open the Flame, Mend, Light, and Arc shortcuts. Tap Book for the spellbook. Arc unlocks later in the story |
+| Gear, Pack, Log, Night, Audio | Open equipment, the leather pack, or the Chronicle, or toggle night or sound |
+| Tap the world or a reply | Walk to a tile, speak, attack, interact, or choose a dialogue reply |
+| Tap or drag a pack item | Use or equip it, rearrange the pack, or drag equipment onto the open Paperdoll |
+
+Tap a panel’s **×** or the surrounding playfield to dismiss it. For the short sea-stack gaps, hold the stick partway down-left and tap **Jump** near the edge. For the longer flooded Catacombs gap, hold the stick fully down-right as you jump.
+
 ## Chapter I
 
 - Ask Mara about the bell and search the quay chest for her Brass Key. Kael trades supplies and gear for crowns at the coastal stall.

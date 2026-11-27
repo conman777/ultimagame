@@ -17,7 +17,7 @@ let audio: AudioContext | undefined, noise: AudioBuffer | undefined, master: Gai
 export let muted = false;
 
 export function unlock() {
-  if (!window.AudioContext) return;
+  if (!window.AudioContext || navigator.userActivation?.hasBeenActive === false) return;
   if (!audio) {
     audio = new AudioContext();
     master = audio.createGain();
