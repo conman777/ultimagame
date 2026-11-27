@@ -12,6 +12,7 @@ interface ItemSpec {
 const catalog = {
   'Iron Sword': { slot: 'weapon', power: 12, weight: 3 },
   'Tempered Broadsword': { slot: 'weapon', power: 18, weight: 4, price: 18 },
+  'Runed Greatsword': { slot: 'weapon', power: 33, weight: 5 },
   'Runed Blade': { slot: 'weapon', power: 25, weight: 3 },
   'Round Shield': { slot: 'shield', power: 2, weight: 3 },
   'Kite Shield': { slot: 'shield', power: 4, weight: 4, price: 12 },
@@ -24,6 +25,7 @@ const catalog = {
   'Crowns': {},
   'Brass Key': {},
   'Sanctuary Key': {},
+  'Sunken Bell Clapper': { weight: 2 },
   'Tidebell': { weight: 1 },
   'Bone Charm': { weight: .2 },
 } as const satisfies Record<string, ItemSpec>;
@@ -46,4 +48,5 @@ export const spells = [
   { name: 'Flame Bolt', cost: 6, detail: 'Hurl witchfire at a foe. Aim with the pointer or face thy mark.' },
   { name: 'Restoration', cost: 8, detail: 'Mend wounds and restore up to 22 HITS.' },
   { name: 'Grant Light', cost: 5, detail: 'Carry a mantle of warm light for 45 seconds.' },
+  { name: 'Tempest Arc', cost: 9, detail: 'Strike a nearby foe with lightning for 38 damage.' },
 ] as const;

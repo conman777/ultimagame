@@ -1,6 +1,6 @@
 import { rng } from '../random';
 import { bake, g, line, oval, poly, rect } from './draw';
-import { propSprite } from './sprites';
+import { architectureSprite, propSprite } from './sprites';
 import { shade } from './terrain-art';
 import { project, type Prop, type View } from './world';
 
@@ -64,65 +64,6 @@ function column(x: number, y: number, h: number, r: () => number) {
   stoneBox(x, y - h + 3, 7, 4);
   stoneBox(x, y - h - 2, 9, 3);
   if (h > 32) poly('#777d75', [x - 8, y - h - 5, x - 1, y - h - 11, x + 6, y - h - 10, x + 9, y - h - 5, x + 1, y - h - 2]);
-}
-
-function wall(x: number, y: number, sign: number, r: () => number, cut: boolean) {
-  const w = 11, h = 35;
-  const lift = (v: number) => v * .5 * sign;
-  function quad(c: string, left: number, top: number, right: number, bottom: number) {
-    poly(c, [x + left, y + lift(left) - top, x + right, y + lift(right) - top,
-      x + right, y + lift(right) - bottom, x + left, y + lift(left) - bottom]);
-  }
-  quad(sign > 0 ? '#424944' : '#555b58', -w * .5 - 1, h, w * .5 + 2, 0);
-  for (let by = 1; by < h; by += 5) {
-    for (let bx = -w * .5; bx < w * .5; bx += 3.7) {
-      const right = Math.min(w * .5 + 1, bx + 3.4);
-      const c = [76, 85, 82], light = (r() - .5) * 28 + sign * -7;
-      quad(shade(c, light), bx, by + 4, right, by);
-      quad(shade(c, light + 14), bx, by + 4, right, by + 3.2);
-    }
-  }
-  if (r() > .43) {
-    poly('#252d32', [x - 3, y - 12, x - 3, y - 23, x, y - 29, x + 3, y - 22, x + 3, y - 10]);
-    line('#6e8e87', x, y - 23, x, y - 13);
-    rect(x - 1, y - 19, 3, 1, '#67857e');
-  }
-  line(cut ? '#94968a' : '#868880', x - 6, y + lift(-6) - h, x + 7, y + lift(7) - h, 2);
-  if (r() > .7) {
-    const xx = x + (r() - .5) * 6;
-    line('#536849', xx, y - 28, xx + 1, y - 15);
-    for (let i = 0; i < 7; i++) rect(xx - 2 + r() * 5, y - 29 + r() * 18, 2, 1, '#687253');
-  }
-}
-
-function roof(view: View, r: () => number) {
-  const tile = (wx: number, wy: number, z: number) => {
-    const p = project(wx, wy, z);
-    return [view.x + p.x, view.y + p.y];
-  };
-  const a = tile(13.95, 2.84, 51), b = tile(21.05, 2.84, 51);
-  const c = tile(21.05, 9.23, 51), d = tile(13.95, 9.23, 51);
-  const left = tile(13.95, 6.03, 73), right = tile(21.05, 6.03, 73);
-  poly('#3d4648', [...a, ...b, ...right, ...left]);
-  poly('#252e37', [...left, ...right, ...c, ...d]);
-  poly('#273337', [...b, ...right, ...c]);
-  for (let f = 0; f < 2; f++) {
-    for (let j = 0; j < 9; j++) {
-      for (let i = 0; i < 25; i++) {
-        const wy = 6.03 + (f ? 1 : -1) * j * .35, wx = 14 + i * .277;
-        const z = 72 - Math.abs(wy - 6.03) * 6.8;
-        const p = tile(wx, wy, z), q = tile(wx + .24, wy, z);
-        const s = tile(wx, wy + (f ? .34 : -.34), z - 2.3);
-        poly(shade(f ? [47, 61, 64] : [62, 72, 69], (r() - .55) * 25), [...p, ...q, q[0] + s[0] - p[0], q[1] + s[1] - p[1], ...s]);
-        if (r() > .31) line(f ? '#526965' : '#687a70', p[0], p[1], q[0], q[1]);
-      }
-    }
-  }
-  for (const [p, q] of [[left, right], [a, b], [d, c], [right, c], [left, d]]) line('#828879', p[0], p[1], q[0], q[1], 2);
-  for (const p of [left, right]) {
-    line('#91a293', p[0], p[1] - 7, p[0], p[1] + 1, 2);
-    rect(p[0] - 3, p[1] - 5, 7, 1, '#718577');
-  }
 }
 
 function fire(x: number, y: number, t: number, r: () => number, small = false) {
@@ -253,26 +194,13 @@ function paintProp(o: Prop, view: View, t: number) {
       }
       rect(x - 1, y - 1, 3, 3, '#b07353');
       break;
-    case 'wallX':
-    case 'wallY': wall(x, y, o.kind === 'wallX' ? 1 : -1, r, !!o.cutaway); break;
-    case 'gate':
-      column(x - 15, y - 7, 33, r);
-      column(x + 15, y + 7, 33, r);
-      for (const side of [-1, 1]) {
-        poly('#737b72', [x + side * 16, y + side * 8 - 32, x + side * 14, y + side * 7 - 38,
-          x, y - 51, x, y - 43, x + side * 10, y + side * 5 - 29, x + side * 12, y + side * 6 - 27]);
-        line('#9c9d8b', x + side * 15, y + side * 8 - 36, x, y - 50);
-      }
-      if (!o.open) {
-        poly('#352b29', [x - 11, y - 6, x - 11, y - 29, x, y - 43, x + 10, y - 29, x + 10, y + 5]);
-        for (let i = -9; i <= 9; i += 3) {
-          line(i % 2 ? '#6f5943' : '#53443b', x + i, y + i / 2 - 1, x + i, y - 41 + Math.abs(i) * 1.3, 2);
-        }
-        line('#899080', x - 10, y - 19, x + 10, y - 9, 2);
-        rect(x + 1, y - 14, 3, 4, '#b39459');
-      }
+    case 'tome':
+      stoneBox(x, y, 7, 3);
+      stoneBox(x, y - 2, 4, 11);
+      stoneBox(x, y - 12, 8, 3);
+      poly(o.open ? '#788e91' : '#8aafa4', [x - 5, y - 16, x, y - 19, x + 5, y - 16, x, y - 13]);
+      line('#d9dcab', x, y - 18, x, y - 14);
       break;
-    case 'roof': roof(view, r); break;
     case 'altar':
       stoneBox(x, y, 10, 3);
       stoneBox(x, y - 3, 6, 9);
@@ -309,10 +237,11 @@ function paintProp(o: Prop, view: View, t: number) {
   }
 }
 
-const animated = new Set<Prop['kind']>(['boat', 'chest', 'fire', 'brazier', 'ritual', 'altar', 'gate']);
+const animated = new Set<Prop['kind']>(['boat', 'chest', 'fire', 'brazier', 'ritual', 'altar', 'tome']);
 const scenery = new WeakMap<Prop, HTMLCanvasElement>();
 
 export function drawProp(o: Prop, view: View, time: number) {
+  if (architectureSprite(o, view)) return;
   const at = propSprite(o, view, time);
   if (at) {
     if (o.kind === 'brazier') fire(at.x, at.y - 16, time, rng(o.seed), true);
@@ -320,7 +249,7 @@ export function drawProp(o: Prop, view: View, time: number) {
   }
   if (animated.has(o.kind)) { paintProp(o, view, time); return; }
   const p = project(o.x, o.y, o.z);
-  const x = o.kind === 'roof' ? 100 : 54, y = o.kind === 'roof' ? 104 : 78;
+  const x = 54, y = 78;
   let sprite = scenery.get(o);
   if (!sprite) {
     sprite = bake(x * 2, y + 18, () => paintProp(o, { x: x - p.x, y: y - p.y }, 0));

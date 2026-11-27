@@ -55,20 +55,90 @@ models = bpy.data.collections.new("Model")
 scene.collection.children.link(models)
 
 
-def material(name, rgb, metal=0, emission=0, rough=.67):
+def material(name, rgb, metal=0, emission=0, rough=.67, grain="cloth"):
     color = tuple(((int(rgb[i:i+2], 16) / 255 + .055) / 1.055) ** 2.4 for i in (0, 2, 4))
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
-    shader = mat.node_tree.nodes.get("Principled BSDF")
-    shader.inputs["Base Color"].default_value = (*color, 1)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    shader = nodes.get("Principled BSDF")
     shader.inputs["Metallic"].default_value = metal
-    shader.inputs["Roughness"].default_value = rough
     shader.inputs["Emission Color"].default_value = (*color, 1)
     shader.inputs["Emission Strength"].default_value = emission
+
+    coords = nodes.new("ShaderNodeTexCoord")
+    stretch = nodes.new("ShaderNodeVectorMath")
+    stretch.operation = "MULTIPLY"
+    stretch.inputs[1].default_value = {
+        "cloth": (2, 2, 3), "wood": (3.8, 3.8, .32),
+        "stone": (1, 1, 1.3),
+    }.get(grain, (1, 1, 1))
+    links.new(coords.outputs["Object"], stretch.inputs[0])
+
+    mottling = nodes.new("ShaderNodeTexNoise")
+    mottling.inputs["Scale"].default_value = 5 if grain == "stone" else 8
+    mottling.inputs["Detail"].default_value = 3
+    links.new(stretch.outputs[0], mottling.inputs["Vector"])
+    pits = nodes.new("ShaderNodeTexVoronoi")
+    pits.inputs["Scale"].default_value = 25 if metal or grain == "stone" else 17
+    links.new(stretch.outputs[0], pits.inputs["Vector"])
+
+    weather = nodes.new("ShaderNodeMixRGB")
+    weather.blend_type = "MULTIPLY"
+    weather.inputs[0].default_value = .64
+    links.new(mottling.outputs["Fac"], weather.inputs[1])
+    links.new(pits.outputs["Distance"], weather.inputs[2])
+
+    colors = nodes.new("ShaderNodeValToRGB")
+    colors.color_ramp.elements[0].position = .11
+    colors.color_ramp.elements[0].color = (*(v * .29 for v in color), 1)
+    colors.color_ramp.elements[1].position = .80
+    colors.color_ramp.elements[1].color = (*(min(1, v * 1.64 + .008) for v in color), 1)
+    if grain == "stone":
+        colors.color_ramp.elements.new(.33).color = (color[0] * .63, color[1] * .76, color[2] * .47, 1)
+    if metal and not emission:
+        curvature = nodes.new("ShaderNodeNewGeometry")
+        wear = nodes.new("ShaderNodeMixRGB")
+        wear.inputs[2].default_value = (*(min(1, v * 1.32 + .025) for v in color), 1)
+        edge_mask = nodes.new("ShaderNodeMapRange")
+        edge_mask.inputs["From Min"].default_value = .51
+        edge_mask.inputs["From Max"].default_value = .72
+        links.new(curvature.outputs["Pointiness"], edge_mask.inputs["Value"])
+        links.new(edge_mask.outputs[0], wear.inputs[0])
+        links.new(colors.outputs[0], wear.inputs[1])
+        links.new(wear.outputs[0], shader.inputs["Base Color"])
+    elif grain in ("cloth", "wood"):
+        position = nodes.new("ShaderNodeNewGeometry")
+        axis = nodes.new("ShaderNodeSeparateXYZ")
+        grime = nodes.new("ShaderNodeMapRange")
+        grime.inputs["From Min"].default_value = .06
+        grime.inputs["From Max"].default_value = 1.04 if grain == "cloth" else .69
+        grime.inputs["To Min"].default_value = .41
+        grime.inputs["To Max"].default_value = 0
+        stains = nodes.new("ShaderNodeMixRGB")
+        stains.inputs[2].default_value = (*(v * .21 for v in color), 1)
+        links.new(position.outputs["Position"], axis.inputs[0])
+        links.new(axis.outputs["Z"], grime.inputs["Value"])
+        links.new(grime.outputs[0], stains.inputs[0])
+        links.new(colors.outputs[0], stains.inputs[1])
+        links.new(stains.outputs[0], shader.inputs["Base Color"])
+    else:
+        links.new(colors.outputs[0], shader.inputs["Base Color"])
+    links.new(weather.outputs[0], colors.inputs[0])
+
+    roughness = nodes.new("ShaderNodeMapRange")
+    roughness.inputs["To Min"].default_value = min(.98, rough + .37)
+    roughness.inputs["To Max"].default_value = max(.16, rough - .14)
+    links.new(pits.outputs["Distance"], roughness.inputs["Value"])
+    links.new(roughness.outputs[0], shader.inputs["Roughness"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = .62 if grain == "stone" else .45
+    bump.inputs["Distance"].default_value = .085 if grain == "stone" else .033
+    links.new(weather.outputs[0], bump.inputs["Height"])
+    links.new(bump.outputs[0], shader.inputs["Normal"])
     return mat
 
 
-steel = material("Forged steel", "90a6b4", .58, rough=.32)
+steel = material("Forged steel", "6e8490", .54, rough=.45)
 edge = material("Polished edge", "b7ccd3", .41, rough=.31)
 iron = material("Blackened steel", "353b47", .45)
 gold = material("Burnished brass", "c59943", .48, rough=.32)
@@ -87,13 +157,13 @@ rust_edge = material("Corroded edge", "9a7055", .37)
 sea = material("Sea cloak", "375358")
 rune = material("Runelight", "65c3bf", emission=.65)
 eyes = material("Pale grave light", "d9edbb", emission=1)
-stone = material("Weathered limestone", "757e78")
-stone_edge = material("Hewn limestone", "a09d86")
-stone_dark = material("Carved recess", "454c4d")
-moss = material("Crustose lichen", "73794b")
-wood = material("Old oak", "71513a")
-wood_dark = material("Oak bark", "44332b")
-wood_light = material("Scraped wood", "98704a")
+stone = material("Weathered limestone", "757e78", grain="stone")
+stone_edge = material("Hewn limestone", "a09d86", grain="stone")
+stone_dark = material("Carved recess", "454c4d", grain="stone")
+moss = material("Crustose lichen", "73794b", grain="stone")
+wood = material("Old oak", "71513a", grain="wood")
+wood_dark = material("Oak bark", "44332b", grain="wood")
+wood_light = material("Scraped wood", "98704a", grain="wood")
 leaves = [material("Oak canopy " + rgb, rgb) for rgb in ("455439", "59623a", "6c7045", "384831")]
 
 
@@ -185,7 +255,7 @@ def drape(name, parent, top, bottom, width, mat, front=False, torn=False):
             u = i / 3 - 1
             z = top + (bottom - top) * j / 2
             if j == 2:
-                z += (.13 * (i % 3) if torn else .12 * abs(u))
+                z += ((.00, .21, .04, .29, .08, .18, .01)[i] if torn else .12 * abs(u))
             verts.append((u * width * (.73 + .135*j), side * (.21 + .095*j + .055*(i % 2)), z))
     faces = [(i, i+1, i+8, i+7) for i in list(range(6)) + list(range(7, 13))]
     obj = mesh(name, verts, faces, mat, parent)
@@ -248,7 +318,7 @@ def character(kind):
             rings("Articulated waist lame", [(1.01+i*.089,.30+i*.014,.211+i*.012),
                                             (1.064+i*.089,.32+i*.014,.23+i*.012)], trim if i==0 else armor, torso)
         drape("Split tabard", torso, 1.67, .73, .21, coat, True, boss)
-        drape("Shoulder cape", torso, 1.79, .23, .51, coat, torn=boss)
+        drape("Shoulder cape", torso, 1.79, .23, .51, coat, torn=True)
         if warden:
             box("Field pack", (0,.30,1.42), (.50,.27,.49), leather, torso, .072)
             box("Pack flap", (0,.415,1.55), (.52,.07,.22), leather_dark, torso, .036)
@@ -263,12 +333,23 @@ def character(kind):
 
     head = joint("Head", (0, -.06 if undead else 0, 1.99 if undead else 1.96), torso)
     if warden or boss:
-        rings("Great helm", [(-.15,.176,.156), (-.06,.219,.188), (.15,.225,.192), (.27,.17,.145),
+        if warden:
+            rings("Sallet crown", [(-.13,.164,.205,0,.04), (.008,.218,.202), (.148,.211,.198),
+                                  (.29,.146,.168,0,.025), (.39,.017,.124,0,.026)], armor, head, sides=10)
+            plate("Chisel visor", [(-.16,-.045),(0,-.14),(.16,-.045),(.202,.093),(0,.19),(-.202,.093)],
+                  -.178,.09,armor,head)
+            for side in (-1,1):
+                rod("Pointed brow", (0,-.253,.132), (side*.192,-.211,.081), .023,.011,edge,head)
+            rod("Sallet crest", (0,-.145,.238),(0,.063,.41),.018,.02,edge,head)
+            rod("Sallet tail", (0,.063,.41),(0,.23,.081),.021,.015,edge,head)
+        else:
+            rings("Great helm", [(-.15,.176,.156), (-.06,.219,.188), (.15,.225,.192), (.27,.17,.145),
                              (.31,.085,.078)], armor, head, sides=10, phase=math.pi/10)
-        plate("Visor slit", [(-.185,.026), (.185,.026), (.183,.089), (-.183,.089)], -.176,.04,iron,head)
-        plate("Visor brow", [(-.20,.081), (.20,.081), (.18,.145), (0,.183), (-.18,.145)],
+        plate("Visor slit", [(-.171,.042), (0,.083), (.171,.042), (.173,.080), (0,.122), (-.173,.080)], -.247,.024,iron,head)
+        if boss:
+            plate("Visor brow", [(-.20,.081), (.20,.081), (.18,.145), (0,.183), (-.18,.145)],
               -.177,.074,trim if boss else edge,head)
-        box("Visor ridge", (0,-.22,-.033), (.048,.032,.136), trim if boss else edge, head)
+        box("Visor ridge", (0,-.231,-.034), (.046,.035,.136), trim if boss else edge, head)
         for x in (-.115,-.075,.075,.115):
             box("Breath vent", (x,-.192,-.057), (.021,.025,.065), iron, head, .004)
         if boss:
@@ -310,6 +391,9 @@ def character(kind):
                 rings("Overlapping pauldron", [(-.18+i*.077,.179-i*.015,.14),
                       (-.105+i*.082,.235-i*.025,.177-i*.01)], trim if i!=1 else armor, upper, sides=9)
             rings("Gauntlet cuff", [(-.31,.137,.133),(-.245,.136,.131)], trim, fore)
+            if warden:
+                for knuckle in range(3):
+                    box("Finger lame", ((knuckle-1)*.043,-.066,-.043), (.035,.032,.095), edge, hand, .009)
             if side == 1:
                 sword(hand, boss)
             elif warden:
@@ -324,7 +408,9 @@ def character(kind):
         ellipsoid("Foot", (0,-.086,-.028), (.12,.21,.078), olive if undead else leather_dark, foot)
         if not undead and not npc:
             ellipsoid("Knee plate", (0,-.12,-.016), (.147,.075,.132), trim, calf, 8)
-            box("Greave ridge", (0,-.119,-.22), (.064,.046,.32), edge if warden else rust_edge, calf)
+            plate("Tapered greave", [(-.065,-.39),(.066,-.39),(.115,-.09),(0,-.044),(-.115,-.09)],
+                  -.103,.075,armor,calf)
+            rod("Greave ridge", (0,-.147,-.376),(0,-.164,-.072),.008,.029,edge if warden else rust_edge,calf)
             ellipsoid("Sabatons", (0,-.15,-.014), (.114,.137,.062), armor, foot)
         legs.append((thigh, calf, foot))
 
@@ -563,6 +649,185 @@ def crate(root):
     rod("Side brace",(.354,-.28,.076),(.354,.27,.59),.047,.044,wood_light,root,4)
 
 
+slate = material("Split slate", "515c65", grain="stone")
+slate_light = material("Slate cleavage", "627175", grain="stone")
+lead_glass = material("Green bottle glass", "446f72", .25, emission=.10, rough=.31)
+granite = (stone, stone_edge, stone, moss, stone)
+
+
+def gothic(width, spring, tip):
+    # Pointed vault profile, from the left springing around the apex.
+    return [(x * width, spring + (tip - spring) * z)
+            for x, z in [(-1, 0), (-.89, .32), (-.61, .62), (-.32, .84), (0, 1),
+                         (.32, .84), (.61, .62), (.89, .32), (1, 0)]]
+
+
+def arch_frame(root, width, spring, tip, base=0, edge_width=.17, depth=.39):
+    inner = gothic(width, spring, tip)
+    outer = gothic(width + edge_width, spring, tip + edge_width * 1.4)
+    for i, (a, b) in enumerate(zip(inner, inner[1:])):
+        c, d = outer[i:i+2]
+        plate("Jointed voussoir", [a, b, d, c][::-1], -.035, depth, granite[i % len(granite)], root, .023)
+    for side in (-1, 1):
+        courses = math.ceil((spring - base) / .27)
+        course = (spring - base) / courses
+        for i in range(courses):
+            box("Dressed jamb", (side * (width + edge_width / 2), -.035, base + (i + .5)*course),
+                (edge_width + (i == 0)*.065, depth, course - .019), granite[(i + side) % len(granite)], root, .018)
+
+
+def wall_panel(root, length, angle=0):
+    root.rotation_euler.z = angle
+    randomizer = random.Random(419)
+    width, spring, tip, base = .265, 1.58, 2.06, .73
+    recess = gothic(width + .09, spring, tip + .13)
+    # Shallow backing behind the glass and closing the mortar joints.
+    box("Wall backing", (0,.116,1.185), (length,.12,2.37), stone_dark,root)
+    for row in range(10):
+        lo, hi = row*.237, (row+1)*.237
+        opening = 0
+        if hi > base and lo < tip + .13:
+            opening = max((abs(x) for x,z in recess if z >= lo), default=0)
+        runs = [(-length/2, -opening), (opening, length/2)] if opening else [(-length/2, length/2)]
+        for start, end in runs:
+            spans = math.ceil((end - start) / (.33 + row % 2 * .10))
+            for i in range(spans):
+                step = (end-start)/spans
+                mat = randomizer.choices(granite, [8,2,6,1,4])[0]
+                box("Weathered ashlar", (start + (i+.5)*step, -.072+randomizer.uniform(-.024,.026), (lo+hi)/2),
+                    (step-.015,.31,hi-lo-.021), mat,root,.025)
+    for z, thick in [(.13,.13), (2.27,.14)]:
+        box("Chamfered wall course", (0,-.053,z), (length,.474,thick),stone,root,.04)
+    glass = gothic(width, spring, tip)
+    plate("Recessed leaded window", [(-width,base),(width,base),*glass[::-1]], .018, .026, lead_glass,root)
+    arch_frame(root, width, spring, tip, base, .095, .46)
+    box("Window sill", (0,-.09,base-.023), (.79,.47,.105),stone_edge,root,.023)
+    rod("Lead central mullion", (0,-.015,base),(0,-.015,tip),.032,.019,iron,root,5)
+    for z in (1.01,1.35,1.63):
+        for side in (-1,1):
+            rod("Diamond glazing came", (0,-.014,z+.12),(side*.267,-.014,z),.014,.017,iron,root,5)
+            rod("Diamond glazing came", (0,-.014,z-.12),(side*.267,-.014,z),.014,.017,iron,root,5)
+
+
+def sanctuary_door(root, open_door=False):
+    width, spring, tip = 1.03, 1.66, 2.55
+    arch_frame(root, width, spring, tip, edge_width=.18, depth=.53)
+    if open_door:
+        return
+    crown = gothic(width, spring, tip)
+    plate("Pointed oak door", [(-width,0),(width,0),*crown[::-1]], .004, .15, wood_dark,root)
+    for i in range(-4,5):
+        x = i * .214
+        top = spring + (tip - spring) * (1 - abs(x)/width) ** .8
+        box("Oak door stave", (x,-.083,top/2), (.197,.048,top-.035),wood if i%3 else wood_dark,root,.016)
+    for z in (.36,1.15):
+        box("Iron cross-strap", (0,-.115,z), (2.03,.055,.067),iron,root)
+        for x in (-.9,-.48,.48,.9):
+            ellipsoid("Hinge rivet", (x,-.148,z), (.044,.029,.046),rust_edge,root,8)
+    box("Lock plate", (.14,-.16,.95),(.16,.04,.21),dark_gold,root)
+    box("Keyhole", (.14,-.185,.95),(.039,.021,.079),iron,root,.004)
+
+
+def sanctuary_roof(root):
+    length, half, eave, ridge = 7.18, 3.24, 2.37, 4.13
+    for x in (-length/2+.17, length/2-.17):
+        gable = joint("Masonry gable", (x,0,0),root)
+        gable.rotation_euler.z = math.pi/2
+        plate("Rubble gable core", [(-half,eave),(half,eave),(0,ridge)],0,.23,stone_dark,gable)
+        for i in range(7):
+            z = eave + .25*i
+            span = half * (ridge-z-.15)/(ridge-eave)
+            if span <= 0:
+                continue
+            count = math.ceil(span * 4)
+            for col in range(count):
+                width = span*2/count
+                box("Gable coursing", (-span+(col+.5)*width,0,z+.12), (width-.028,.30,.224),
+                    granite[(col+i)%len(granite)],gable,.022)
+    pitch = math.atan2(ridge-eave,half)
+    for sign in (-1,1):
+        for row in range(10):
+            y = sign * (row+.5)*half/10
+            z = ridge - abs(y)*(ridge-eave)/half
+            for col in range(18):
+                x = (col+.5)*length/18 - length/2 + (row%2-.5)*.11
+                tile = box("Overlapping slate", (x,y,z), (length/18+.015,.387,.082),
+                           slate_light if (col*7+row*3)%11 < 3 else slate, root,.012)
+                tile.rotation_euler.x = -sign*pitch
+        for x in (-length/2,length/2):
+            rod("Mossy verge coping", (x,0,ridge+.05),(x,sign*half,eave+.04),.084,.101,moss,root,6)
+        rod("Drip course", (-length/2,sign*half,eave),(length/2,sign*half,eave),.096,.096,stone,root,6)
+    for i in range(18):
+        x = (i+.5)*length/18 - length/2
+        box("Lichen ridge cap", (x,0,ridge+.073), (length/18-.012,.245,.164),
+            moss if i%4 else stone_edge,root,.055)
+    for x in (-length/2,length/2):
+        rings("Crocketed finial", [(ridge,.10,.10),(ridge+.17,.16,.16),(ridge+.32,.072,.072),
+                                  (ridge+.59,.015,.015)],stone_edge,root,(x,0,0),sides=6)
+
+
+def crypt_stair(root):
+    arch_frame(root, .65, 1.04, 1.68, edge_width=.20, depth=.32)
+    plate("Lightless stairwell", [(-.65,-.08),(.65,-.08),*gothic(.65,1.04,1.68)[::-1]],
+          .13,.045,stone_dark,root)
+    for i in range(5):
+        box("Hewn stair nosing", (0,-.60 + i*.16,.03+i*.12), (1.27,.175,.14),
+            granite[i],root,.025)
+    for x in (-.74,.74):
+        box("Stair cheek", (x,-.35,.17),(.24,.84,.33), stone,root,.051)
+
+
+def sarcophagus(root):
+    box("Sarcophagus plinth", (0,0,.10), (1.79,.81,.20),stone_dark,root,.047)
+    box("Carved coffin", (0,0,.34), (1.65,.72,.41),stone,root,.072)
+    box("Seamed lid", (0,0,.52), (1.76,.80,.072),stone_dark,root,.013)
+    box("Hogback lid", (0,0,.61), (1.76,.79,.19),stone_edge,root,.064)
+    for x in (-.64,-.23,.23,.64):
+        box("Relief panel", (x,-.371,.335), (.16,.04,.22), stone_dark,root,.025)
+        ellipsoid("Burial medallion", (x,-.398,.34),(.073,.019,.088),moss,root,8)
+    rod("Recumbent effigy", (-.60,0,.70),(.45,0,.70),.092,.12,stone,root,8)
+    ellipsoid("Effigy head", (.54,0,.715),(.117,.119,.092),stone,root,8)
+    rod("Stone sword", (-.47,0,.765),(.27,0,.826),.017,.035,stone_edge,root)
+    rod("Stone sword guard", (.19,-.11,.817),(.19,.11,.817),.023,.023,stone_edge,root)
+
+
+def portcullis(root, raised=False):
+    root.rotation_euler.z = math.pi/2
+    arch_frame(root, 1.44, 1.65, 2.62, edge_width=.25, depth=.54)
+    for x in (-1.52,1.52):
+        box("Guide channel", (x,-.326,1.1),(.08,.145,2.22),iron,root,.015)
+    bars = joint("Wrought grille", (0,0,1.96 if raised else 0),root)
+    for i in range(-5,6):
+        x = i*.244
+        top = 2.13 - abs(x)*.34 if not raised else .70 + (1.2-abs(x))*.33
+        rod("Gate spike", (x,-.09,.01),(x,-.09,.24),.005,.053,iron,bars,4)
+        box("Wrought upright", (x,-.09,(top+.24)/2),(.088,.11,top-.24),iron,bars,.018)
+    for z in ((.35,.62) if raised else (.43,1.15,1.60)):
+        box("Riveted lattice crosspiece", (0,-.145,z),(2.59,.113,.079),rust,bars,.014)
+        for i in range(-5,6):
+            ellipsoid("Lattice rivet", (i*.244,-.214,z),(.036,.023,.035),rust_edge,bars,6)
+
+
+def lever(root, pulled=False):
+    box("Stone winch block", (0,0,.27),(.65,.71,.54),stone,root,.08)
+    box("Iron ratchet housing", (0,0,.57),(.39,.44,.15),iron,root,.034)
+    tip = (.29 if pulled else -.29,0,1.04)
+    rod("Winch lever", (0,0,.59),tip,.04,.051,rust_edge,root)
+    ellipsoid("Lever grip",tip,(.085,.115,.081),dark_gold,root,8)
+
+
+def architecture():
+    for i, make in enumerate((
+        lambda r: wall_panel(r,1.675), lambda r: wall_panel(r,1.47,math.pi/2),
+        lambda r: wall_panel(r,2.19), sanctuary_door, lambda r: sanctuary_door(r,True),
+        sanctuary_roof, crypt_stair, sarcophagus, portcullis, lambda r: portcullis(r,True),
+        lever, lambda r: lever(r,True),
+    )):
+        clear_model()
+        make(joint("Architecture"))
+        yield i%4,i//4,(96,113),12*math.sqrt(2)
+
+
 def render(cell, anchor, pixels_per_unit, probe):
     width, height = cell
     x, y = anchor
@@ -670,12 +935,17 @@ def main():
         if not names or "warden_paperdoll" in names:
             clear_model()
             rig = character("warden")
-            pose(rig,"warden",1.18,0,portrait=True)
-            atlas("warden_paperdoll",(96,128),1,1,[(0,0,(48,114),53)],probe)
+            pose(rig,"warden",.64,0,portrait=True)
+            light("Studio glint", (-1.6,3.4,4.4), (.80,.90,1), 165, .78)
+            atlas("warden_paperdoll",(96,128),1,1,[(0,0,(48,116),49)],probe)
+            studio = bpy.data.objects["Studio glint"]
+            bpy.data.objects.remove(studio,do_unlink=True)
         if not names or "npcs" in names:
             atlas("npcs",(64,64),8,3,townspeople(),probe)
         if not names or "props" in names:
             atlas("props",(64,96),5,2,props(),probe)
+        if not names or "arch" in names:
+            atlas("arch",(192,144),4,3,architecture(),probe)
 
 
 if __name__ == "__main__":

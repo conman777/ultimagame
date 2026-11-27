@@ -10,6 +10,7 @@ function preload(name: string) {
 
 const warden = preload('warden'), ghoul = preload('ghoul'), revenant = preload('revenant');
 const npcs = preload('npcs'), props = preload('props'), paperdoll = preload('warden_paperdoll');
+const arch = preload('arch');
 const ready = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
 export const swingLength = .33;
 const townRows = { ferrier: 0, peddler: 1, keeper: 2 };
@@ -17,6 +18,24 @@ const propCells: Readonly<Partial<Record<Prop['kind'], readonly [number, number,
   column: [0, 9, 4], brazier: [1, 7, 3], chest: [2, 11, 4], oak: [4, 13, 5],
   dead: [5, 12, 4], grave: [6, 8, 3], boat: [7, 24, 7], barrel: [8, 6, 3], box: [9, 7, 3],
 };
+
+const architecture: Partial<Record<Prop['kind'], number>> = {
+  wallX: 0, wallY: 1, wallFront: 2, gate: 3, roof: 5,
+  stairs: 6, sarcophagus: 7, portcullis: 8, lever: 10,
+};
+
+export function architectureSprite(o: Prop, view: View) {
+  const base = architecture[o.kind];
+  if (base === undefined) return false;
+  if (ready(arch)) {
+    const index = base + Number(o.open === true && (o.kind === 'gate' || o.kind === 'portcullis' || o.kind === 'lever'));
+    const { x, y } = project(o.x, o.y, o.z);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(arch, index % 4 * 192, Math.floor(index / 4) * 144, 192, 144,
+      view.x + x - 96, view.y + y - 113, 192, 144);
+  }
+  return true;
+}
 
 function cell(image: HTMLImageElement, col: number, row: number, h: number, x: number, y: number) {
   g.imageSmoothingEnabled = false;
@@ -32,7 +51,7 @@ export function actorSprite(x: number, y: number, a: Actor) {
     col = direction;
   } else {
     const hero = role === 'warden';
-    image = hero ? warden : role === 'revenant' ? revenant : ghoul;
+    image = hero ? warden : (role === 'revenant' || role === 'abyssal') ? revenant : ghoul;
     const walk = hero ? 4 : 3, attacks = hero ? 3 : 2;
     const phase = (1 - swing / swingLength) * attacks;
     col = hp <= 0 ? 6 : swing > 0 ? 1 + walk + clamp(Math.floor(phase), 0, attacks - 1) :
@@ -43,6 +62,8 @@ export function actorSprite(x: number, y: number, a: Actor) {
   g.save();
   if (flash > 0) g.filter = 'brightness(1.32)';
   if (role === 'stalker') g.filter = flash > 0 ? 'saturate(.5) brightness(1.5)' : 'saturate(.5) brightness(1.18)';
+  if (role === 'abyssal') g.filter = flash > 0 ? 'hue-rotate(155deg) brightness(1.45)' : 'hue-rotate(155deg) saturate(1.3)';
+  if (role === 'catGhoul') g.filter = flash > 0 ? 'hue-rotate(30deg) brightness(1.45)' : 'hue-rotate(30deg) saturate(.8)';
   cell(image, col, row, 64, x - 32, y - 53);
   g.restore();
   return true;

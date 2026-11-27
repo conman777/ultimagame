@@ -1,6 +1,6 @@
 # Saltwake · The Bell Below
 
-An original isometric RPG chapter inspired by 1994 dark-fantasy games. Explore the Saltwake coast, recover the Sanctuary Key, and bring the Tidebell home. The game draws terrain, interface, and effects with Canvas and generates audio with WebAudio. Its characters and scenery use original low-poly models baked to local PNG atlases in Blender.
+An original two-chapter isometric RPG inspired by 1994 dark-fantasy games. Explore the Saltwake coast, recover the Sanctuary Key, bring the Tidebell home, and follow its missing clapper into the Sunken Catacombs. The game draws terrain, interface, and effects with Canvas and generates audio with WebAudio. Its characters, Gothic Sanctuary, and dungeon scenery use original low-poly models baked to local PNG atlases in Blender.
 
 ## Run locally
 
@@ -17,7 +17,7 @@ Regenerate the checked-in atlases with Blender 5.2 and its bundled Python and Nu
 npm run sprites
 ```
 
-The script defaults to the macOS Blender app. Set `BLENDER` to another Blender executable if needed. Add `-- props` to the direct Blender script invocation to rebake only the props atlas.
+The script defaults to the macOS Blender app. Set `BLENDER` to another Blender executable if needed. Use `npm run sprites -- -- arch` to rebake just the architecture atlas.
 
 ## Controls
 
@@ -33,9 +33,9 @@ The script defaults to the macOS Blender app. Set `BLENDER` to another Blender e
 | B, I | Open the Paperdoll and leather pack. Both can be open together |
 | Click or drag an item | Use or equip it, move it in the pack, or drag gear onto the Paperdoll |
 | Click a Paperdoll slot | Stow the equipped item in the pack |
-| M, 1–3 | Open the spellbook or cast Flame Bolt, Restoration, and Grant Light |
+| M, 1–4 | Open the spellbook or cast Flame Bolt, Restoration, Grant Light, and Tempest Arc once learned |
 | J | View your quests and manage the Chronicle save |
-| F5, F9 | Save and load the chapter in this browser |
+| F5, F9 | Save and load progress in this browser |
 | L, U | Toggle night and sound |
 | Esc, ×, click outside | Dismiss an open window or conversation |
 
@@ -48,4 +48,11 @@ Click people to speak and objects to inspect them. Enemy attack warnings give yo
 - Climb the wide causeway stairs, speak to Ivo at the candle circle, and unlock the Sanctuary. Enter and search the chest beside the altar.
 - Follow the gravestones east to the Barrow stairs. Defeat the Tide Revenant and use the Sanctuary Key on the reliquary. Return its Tidebell to Ivo to finish the chapter and receive the Runed Blade and blessing.
 
-The Chronicle stores one save per browser and origin. It preserves your inventory, equipment, vitals, location, opened chests, defeated foes and collected loot, and quest progress. Reset asks you to confirm before erasing that slot.
+## Chapter II · The Sunken Catacombs
+
+- Click the stone stair inside the Sanctuary to descend once you have the Brass Key or have returned the Tidebell to Ivo. Click the stair at the Catacombs entrance to return to the Sanctuary.
+- Cross the flooded galleries and search the side chambers for Obsidian Plate, Mana Phials, and crowns. Keep a Torch equipped or cast Grant Light between braziers. Flame Bolt briefly lights the path as it flies.
+- Walk to the edge of the broken causeway and hold **D + S** or **Right + Down** as you press **Space**. Use the iron winch in the far gallery to raise the Belfry portcullis.
+- Defeat the Abyssal Knight, loot its Runed Greatsword, and open the clapper chest. Read the Belfry Tome to learn **Tempest Arc** or learn it when you return the clapper to Ivo. Press **4** to strike a nearby enemy with lightning.
+
+The Chronicle keeps one save per browser and origin. It preserves both zones, the portcullis, opened chests, enemy health and loot, learned spells, and quest progress. Chapter I saves from the earlier release still load. The next F5 writes them in the new format. Reset asks for confirmation before erasing the save.

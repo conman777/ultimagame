@@ -7,7 +7,7 @@ import { clamp, height, width, type Point } from './world';
 export interface Box extends Point { w: number; h: number }
 export const paper = { x: 306, y: 33, w: 157, h: 205 };
 export const pack = { x: 20, y: 50, w: 165, h: 163 };
-export const book = { x: 108, y: 49, w: 264, h: 189 };
+export const book = { x: 108, y: 28, w: 264, h: 244 };
 export const bagLatch = { x: paper.x + 93, y: paper.y + 157, w: 50, h: 19 };
 export const pocket = { x: pack.x + 16, y: pack.y + 55, w: 133, h: 81 };
 export const closeBox = (b: Box) => ({ x: b.x + b.w - 20, y: b.y + 7, w: 13, h: 13 });
@@ -66,7 +66,7 @@ export function icon(item: Item, x: number, y: number) {
   const slot = items[item].slot;
   if (slot === 'weapon') {
     line('#393844', x - 5, y + 6, x + 7, y - 7, 3);
-    line(item === 'Runed Blade' ? '#78b9cd' : '#8a9ca7', x - 4, y + 3, x + 7, y - 7, 2);
+    line(item.startsWith('Runed') ? '#78b9cd' : '#8a9ca7', x - 4, y + 3, x + 7, y - 7, 2);
     line('#e4e0ca', x - 3, y + 2, x + 7, y - 8);
     line('#cf9d57', x - 6, y, x - 1, y + 5, 2);
     rect(x - 6, y + 6, 2, 2, '#b38c5b');
@@ -127,6 +127,13 @@ export function icon(item: Item, x: number, y: number) {
       line('#a77853', x - 5, y + 6, x + 2, y - 1, 2);
       poly('#b8694b', [x, y, x + 1, y - 5, x + 6, y - 9, x + 5, y - 5, x + 7, y - 2, x + 4, y + 1]);
       rect(x + 3, y - 4, 2, 3, '#ffd281');
+      break;
+    case 'Sunken Bell Clapper':
+      oval(x - 4, y - 5, 3, 2.5, '#87a794');
+      oval(x - 4, y - 5, 1, 1, '#34363e');
+      line('#b9a16d', x - 2, y - 4, x + 3, y + 3, 2);
+      oval(x + 4, y + 5, 4, 3, '#88734f');
+      rect(x + 3, y + 3, 3, 1, '#cdb781');
       break;
     case 'Tidebell':
       poly('#71a39b', [x - 6, y + 4, x - 4, y + 1, x - 4, y - 4, x, y - 7, x + 4, y - 4,

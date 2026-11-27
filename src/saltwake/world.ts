@@ -43,8 +43,9 @@ export function surface(x: number, y: number): Surface {
 
 export type Kind = 'oak' | 'dead' | 'boulder' | 'boat' | 'fire' | 'box' | 'barrel' | 'fungi' |
   'column' | 'brazier' | 'ritual' | 'wallX' | 'wallY' | 'gate' | 'roof' | 'altar' | 'grave' | 'chest' |
-  'web' | 'stall' | 'books' | 'bollard';
-export type Site = 'landing' | 'sanctuary' | 'relic' | 'sea' | 'ridge' | 'door';
+  'web' | 'stall' | 'books' | 'bollard' | 'wallFront' | 'stairs' | 'sarcophagus' | 'portcullis' | 'lever' | 'tome';
+export type Site = 'landing' | 'sanctuary' | 'relic' | 'sea' | 'ridge' | 'door' |
+  'cryptEntry' | 'armorCache' | 'floodCache' | 'clapperChest' | 'belfryLever' | 'belfryTome';
 export interface Prop extends Point {
   kind: Kind;
   seed: number;
@@ -57,7 +58,8 @@ export interface Prop extends Point {
 const prop = (kind: Kind, x: number, y: number, radius = 0, extra: Partial<Prop> = {}): Prop =>
   ({ kind, x, y, radius, z: terrain(x, y) ?? -8, seed: hash(Math.floor(x * 41), Math.floor(y * 41)), ...extra });
 
-export const gate = prop('gate', 17.05, 8.96, 0, { id: 'door', cutaway: true });
+export const gate = prop('gate', 17.47, 8.96, 0, { id: 'door', cutaway: true });
+export const cryptStair = prop('stairs', 16.75, 4.45, .62, { id: 'cryptEntry' });
 export const props: Prop[] = [
   prop('boat', 10.1, 20.9, 0, { z: -10 }),
   prop('bollard', 10.55, 18.6, .19), prop('bollard', 5.35, 18.6, .19),
@@ -93,11 +95,11 @@ export const props: Prop[] = [
     if (terrain(x, y) === null || x < 39 && y < 19 || x < 21 && y < 25 || distance({ x, y }, { x: 42.7, y: 23.8 }) < 2) return [];
     return [prop((['oak', 'dead', 'boulder', 'fungi'] as const)[i % 4], x, y, i % 4 === 3 ? 0 : .48)];
   }).flat(),
-  ...Array.from({ length: 7 }, (_, i) => prop('wallY', 14.12, 3.5 + i * .84)),
-  ...Array.from({ length: 7 }, (_, i) => prop('wallX', 14.5 + i * .92, 3.08)),
-  ...Array.from({ length: 7 }, (_, i) => prop('wallY', 20.82, 3.5 + i * .84, 0, { cutaway: true })),
-  ...[14.5, 15.42, 18.76, 19.68, 20.6].map(x => prop('wallX', x, 8.96, 0, { cutaway: true })),
-  gate, prop('roof', 20.43, 8.7, 0, { cutaway: true }),
+  ...Array.from({ length: 4 }, (_, i) => prop('wallY', 14.12, 3.08 + (i + .5) * 1.47)),
+  ...Array.from({ length: 4 }, (_, i) => prop('wallX', 14.12 + (i + .5) * 1.675, 3.08)),
+  ...Array.from({ length: 4 }, (_, i) => prop('wallY', 20.82, 3.08 + (i + .5) * 1.47, 0, { cutaway: true })),
+  ...[15.215, 19.725].map(x => prop('wallFront', x, 8.96, 0, { cutaway: true })),
+  gate, cryptStair, prop('roof', 17.47, 6.02, 0, { cutaway: true }),
 ];
 
 const solids = props.filter(o => o.radius);
@@ -112,16 +114,27 @@ export function obstacle(p: Point) {
 export function blocked(p: Point) {
   return (p.y > 2.88 && p.y < 9.16 && (Math.abs(p.x - 14.12) < .23 || Math.abs(p.x - 20.82) < .23)) ||
     (p.x > 13.9 && p.x < 21.05 &&
-      (Math.abs(p.y - 3.08) < .23 || Math.abs(p.y - 8.96) < .24 && (!gate.open || p.x < 16.08 || p.x > 18.08))) ||
+      (Math.abs(p.y - 3.08) < .23 || Math.abs(p.y - 8.96) < .24 && (!gate.open || p.x < 16.44 || p.x > 18.50))) ||
     !!obstacle(p);
 }
 
-export function ground(p: Point) {
-  return blocked(p) ? null : terrain(p.x, p.y);
+export interface ZoneMap {
+  width: number;
+  height: number;
+  terrain: typeof terrain;
+  blocked: typeof blocked;
+  obstacle: (p: Point) => Prop | undefined;
 }
 
-const grid = 2, row = mapHeight * grid;
-export function route(start: Point, target: Point, reach = .29): Point[] {
+export const headland: ZoneMap = { width: mapWidth, height: mapHeight, terrain, blocked, obstacle };
+
+export function ground(p: Point, map: ZoneMap = headland) {
+  return map.blocked(p) ? null : map.terrain(p.x, p.y);
+}
+
+const grid = 2;
+export function route(start: Point, target: Point, reach = .29, map: ZoneMap = headland): Point[] {
+  const row = map.height * grid;
   const source = Math.floor(start.x * grid) * row + Math.floor(start.y * grid);
   const point = (n: number): Point => ({ x: (Math.floor(n / row) + .5) / grid, y: (n % row + .5) / grid });
   const open = [source];
@@ -133,11 +146,11 @@ export function route(start: Point, target: Point, reach = .29): Point[] {
     const n = open.pop()!, left = remaining(n);
     if (left < nearest) { best = n; nearest = left; }
     if (left <= reach) { best = n; break; }
-    const p = n === source ? start : point(n), z = ground(p);
+    const p = n === source ? start : point(n), z = ground(p, map);
     if (z === null) continue;
     for (const delta of [-row, row, -1, 1, -row - 1, -row + 1, row - 1, row + 1]) {
       const t = n + delta, next = point(t);
-      if (t < 0 || t >= mapWidth * grid * row || distance(p, next) > 1.1 || !canStep(p, next, z)) continue;
+      if (t < 0 || t >= map.width * grid * row || distance(p, next) > 1.1 || !canStep(p, next, z, map)) continue;
       const cost = costs.get(n)! + distance(next, p);
       if (cost >= (costs.get(t) ?? Infinity)) continue;
       costs.set(t, cost);
@@ -151,25 +164,25 @@ export function route(start: Point, target: Point, reach = .29): Point[] {
     best = from.get(best)!;
   }
   path.reverse();
-  const last = path.at(-1) ?? start, z = ground(last);
-  if (reach < .4 && z !== null && distance(last, target) <= .7 && canStep(last, target, z)) path.push(target);
+  const last = path.at(-1) ?? start, z = ground(last, map);
+  if (reach < .4 && z !== null && distance(last, target) <= .7 && canStep(last, target, z, map)) path.push(target);
   return path;
 }
 
-export function canStep(from: Point, to: Point, z: number) {
+export function canStep(from: Point, to: Point, z: number, map: ZoneMap = headland) {
   const samples = Math.max(1, Math.ceil(distance(from, to) * 9));
   for (let i = 1; i <= samples; i++) {
-    const next = ground({ x: from.x + (to.x - from.x) * i / samples, y: from.y + (to.y - from.y) * i / samples });
+    const next = ground({ x: from.x + (to.x - from.x) * i / samples, y: from.y + (to.y - from.y) * i / samples }, map);
     if (next === null || Math.abs(next - z) > 4) return false;
   }
   return true;
 }
 
-export function unproject(sx: number, sy: number, view: View): Point {
+export function unproject(sx: number, sy: number, view: View, map: ZoneMap = headland): Point {
   const x = (sx - view.x) / scaleX, y = (sy - view.y) / scaleY;
   for (const z of [24, 20, 16, 12, 8, 4, 0]) {
     const p = { x: (x + y + z / scaleY) / 2, y: (y + z / scaleY - x) / 2 };
-    if (terrain(p.x, p.y) === z) return p;
+    if (map.terrain(p.x, p.y) === z) return p;
   }
   return { x: (x + y) / 2, y: (y - x) / 2 };
 }

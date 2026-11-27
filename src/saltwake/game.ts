@@ -1,4 +1,5 @@
-import { canvas, g, label, oval, rect } from './draw';
+import { catacombProps, catacombs, cryptArrival, portcullis, sanctuaryReturn, winch, type Zone } from './catacombs';
+import { canvas, g, label, line, oval, rect } from './draw';
 import { textWidth, wrap } from './font';
 import { gearSlots, isItem, items, maxHits, maxMana, spells, startingGear, startingPack, wares, type Gear, type Item, type Pack } from './items';
 import { person, screen, slash, type Actor, type Role } from './people';
@@ -8,28 +9,38 @@ import { swingLength } from './sprites';
 import { drawGround } from './terrain-art';
 import { bagLatch, book, button, closeBox, cursor, equipment, frame as stoneFrame, icon, inventory, itemBox,
   lighting, pack, paper, pocket, slotBox, slotHint, vitals, within, type Box, type Light } from './ui';
-import { blocked, canStep, clamp, distance, gate, ground, height, inside, obstacle, project, props, route, scaleX, scaleY, terrain,
-  unproject, width, type Point, type Prop, type Site } from './world';
+import { canStep, clamp, cryptStair, distance, gate, ground as worldGround, headland, height, inside, project,
+  props as headlandProps, route as worldRoute, scaleX, scaleY, unproject as worldUnproject, width,
+  type Point, type Prop, type Site, type View } from './world';
+
+let zone: Zone = 'headland';
+const maps = { headland, catacombs };
+const zoneProps = { headland: headlandProps, catacombs: catacombProps };
+const arrivals = { headland: sanctuaryReturn, catacombs: cryptArrival };
+const ground = (p: Point) => worldGround(p, maps[zone]);
+const route = (from: Point, to: Point, reach: number) => worldRoute(from, to, reach, maps[zone]);
+const unproject = (x: number, y: number, view: View) => worldUnproject(x, y, view, maps[zone]);
+const inSanctuary = () => zone === 'headland' && inside(hero);
 
 const start = { x: 8.1, y: 16.75 };
 const actor = (role: Role, x: number, y: number, hp: number, direction: number): Actor =>
-  ({ role, x, y, hp, direction, z: terrain(x, y) ?? 0, gait: 0, swing: 0, flash: 0 });
+  ({ role, x, y, hp, direction, z: maps[zone].terrain(x, y) ?? 0, gait: 0, swing: 0, flash: 0 });
 const hero = actor('warden', start.x, start.y, maxHits, 1);
 const mara = actor('ferrier', 6.05, 15, 100, 1);
 const ivo = actor('keeper', 15.0, 12.65, 100, 1);
 const kael = actor('peddler', 9.35, 12.65, 100, 0);
-const locals = [mara, ivo, kael];
+const townspeople = [mara, ivo, kael];
 const names = { ferrier: 'Mara the Ferryman', keeper: 'Ivo the Bell Keeper', peddler: 'Kael the Peddler' } as const;
 
 interface Enemy {
   body: Actor; home: Point; max: number; damage: number; crowns: number;
-  windup: number; cooldown: number; noticed: boolean; claimed: boolean;
+  windup: number; cooldown: number; noticed: boolean; claimed: boolean; patrol?: Point;
 }
 const foe = (role: Role, x: number, y: number, max: number, damage: number, crowns: number): Enemy => ({
   body: actor(role, x, y, max, 2), home: { x, y }, max, damage, crowns,
   windup: 0, cooldown: .5, noticed: false, claimed: false,
 });
-const enemies = [
+const coastEnemies = [
   foe('drowned', 25.3, 11.65, 34, 8, 5),
   foe('drowned', 26.25, 14.15, 34, 8, 5),
   foe('drowned', 28.15, 13.05, 36, 9, 6),
@@ -38,9 +49,27 @@ const enemies = [
   foe('drowned', 38.3, 18.5, 38, 9, 7),
   foe('stalker', 41.15, 22.95, 52, 12, 12),
 ];
-const boss = enemies[4];
+const boss = coastEnemies[4];
+const cryptEnemies = [
+  foe('catGhoul', 8.6, 14.2, 43, 10, 8),
+  foe('catGhoul', 14.2, 14.2, 45, 11, 10),
+  foe('stalker', 20.2, 14.05, 58, 13, 12),
+  foe('catGhoul', 21.15, 11.9, 45, 11, 10),
+  foe('abyssal', 29.8, 14.45, 125, 16, 34),
+  foe('stalker', 32.45, 24.8, 62, 14, 14),
+];
+const knight = cryptEnemies[4];
+for (const [i, enemy] of cryptEnemies.entries()) {
+  enemy.body.z = catacombs.terrain(enemy.home.x, enemy.home.y)!;
+  if (enemy !== knight) enemy.patrol = { x: enemy.home.x, y: enemy.home.y + (i % 2 ? -1.35 : 1.35) };
+}
+const zoneEnemies = { headland: coastEnemies, catacombs: cryptEnemies };
+const isBoss = (e: Enemy) => e === boss || e === knight;
+const foeNames: Partial<Record<Role, string>> = { catGhoul: 'Drowned Ghoul', stalker: 'Bone Stalker',
+  abyssal: 'Abyssal Knight', revenant: 'Tide Revenant' };
 let bag = startingPack(), gear: Gear = { ...startingGear };
 let mana = maxMana, xp = 0, light = 0, blessed = false, returned = false, seaFound = false;
+let descended = false, clapperReturned = false, tempestLearned = false;
 let path: Point[] = [], pending: { target: Anchor; run: () => void } | null = null;
 let selected: Enemy | undefined, combat = false, night = false, fade = 1, dark = .06;
 let time = 0, last = 0, swingCooldown = 0, stepClock = 0, crackle = 0, lastThreat = -10, insideLast = false;
@@ -55,9 +84,12 @@ const bursts = {
   land: { life: .35, count: 13, speed: 41, colors: ['#ad9880', '#8b7764', '#c3ae92'] },
   dust: { life: .28, count: 5, speed: 24, colors: ['#ad9880', '#8b7764', '#c3ae92'] },
   steel: { life: .26, count: 10, speed: 76, colors: ['#ffd788', '#fff3cd', '#efa35c'] },
+  tempest: { life: .54, count: 22, speed: 70, colors: ['#8eeaff', '#e2fcff', '#659df3'] },
   ichor: { life: .32, count: 8, speed: 51, colors: ['#a65850', '#7e3d40', '#d17d63'] },
 } as const;
 let sparks: { p: Point; z: number; age: number; kind: keyof typeof bursts }[] = [];
+
+let arc: { from: Anchor; to: Anchor; age: number } | null = null;
 
 type Overlay = 'chronicle' | 'spells' | 'shop';
 interface Dialogue { actor: Actor; line: string }
@@ -142,7 +174,7 @@ function step(a: Actor, dx: number, dy: number) {
   if (Math.abs(dx) + Math.abs(dy) < .001) return false;
   const z = ground(a) ?? a.z;
   const next = { x: a.x + dx, y: a.y + dy };
-  if (!canStep(a, next, z)) return false;
+  if (!canStep(a, next, z, maps[zone])) return false;
   Object.assign(a, next);
   a.z = ground(a)!;
   return true;
@@ -154,7 +186,7 @@ function move(a: Actor, dx: number, dy: number, dt: number, speed: number) {
   const factor = Math.min(speed * dt, len) / len;
   dx *= factor;
   dy *= factor;
-  const collision = obstacle({ x: a.x + dx, y: a.y + dy });
+  const collision = maps[zone].obstacle({ x: a.x + dx, y: a.y + dy });
   let slid = false;
   if (collision) {
     const d = distance(a, collision);
@@ -222,8 +254,8 @@ function updateJump(dt: number) {
   const { age, from, velocity, z } = leap;
   const t = age / .69, arc = 81 * t * (1 - t);
   const next = { x: hero.x + velocity.x * travel, y: hero.y + velocity.y * travel };
-  const surface = terrain(next.x, next.y);
-  if (!blocked(next) && (surface === null || surface <= z + Math.max(4, arc))) Object.assign(hero, next);
+  const surface = maps[zone].terrain(next.x, next.y);
+  if (!maps[zone].blocked(next) && (surface === null || surface <= z + Math.max(4, arc))) Object.assign(hero, next);
   air = Math.max(0, arc + z - hero.z);
   const floor = ground(hero);
   if (t < .5 || floor !== null && z + arc > floor && t < 1) return;
@@ -231,7 +263,7 @@ function updateJump(dt: number) {
     if (t < 1) return;
     Object.assign(hero, from, { z });
     hero.hp = Math.max(1, hero.hp - 8);
-    say('The surf cast you back.');
+    say(zone === 'catacombs' ? 'The black water cast you back.' : 'The surf cast you back.');
   } else hero.z = floor;
   leap = null;
   air = 0;
@@ -256,20 +288,21 @@ function damage(enemy: Enemy, amount: number) {
   say('−' + amount, a, '#ffc09a', true);
   sound('hit');
   const d = distance(hero, a);
-  const knockback = enemy === boss ? .07 : .24;
+  const knockback = isBoss(enemy) ? .07 : .24;
   if (d > .01) step(a, (a.x - hero.x) * knockback / d, (a.y - hero.y) * knockback / d);
   if (!a.hp) {
-    xp += enemy === boss ? 40 : 12;
+    xp += isBoss(enemy) ? 40 : 12;
     enemy.windup = 0;
     if (selected === enemy) selected = undefined;
     if (enemy === boss) announce('Tide Revenant slain. Open the reliquary.');
+    else if (enemy === knight) announce('Abyssal Knight slain. The Belfry Tome awakens.');
     else say('Loot dropped', a, '#e9c97c');
   }
 }
 
 function strike(target?: Enemy) {
   if (swingCooldown > 0 || leap) return;
-  const foe = target ?? enemies.filter(e => e.body.hp > 0 && Math.abs(hero.z - e.body.z) <= 5)
+  const foe = target ?? zoneEnemies[zone].filter(e => e.body.hp > 0 && Math.abs(hero.z - e.body.z) <= 5)
     .sort((a, b) => distance(a.body, hero) - distance(b.body, hero))[0];
   const close = foe && distance(hero, foe.body) <= 1.52 && Math.abs(foe.body.z - hero.z) <= 5;
   if (close) hero.direction = directionOf(foe.body.x - hero.x, foe.body.y - hero.y);
@@ -285,7 +318,7 @@ function updateMelee(dt: number) {
   const target = melee;
   melee = null;
   const a = target.body;
-  if (!a.hp || leap || distance(a, hero) > 1.68 || Math.abs(a.z - hero.z) > 5) return false;
+  if (!a.hp || leap || distance(a, hero) > 1.68 || Math.abs(a.z - hero.z) > 5 || !clearShot(hero, a)) return false;
   hero.swing = swingContact - .001;
   damage(target, (items[gear.weapon ?? 'Crowns'].power ?? 4) + Math.floor(xp / 40));
   sparks.push({ p: { ...a }, z: a.z + 23, age: 0, kind: 'steel' },
@@ -294,10 +327,36 @@ function updateMelee(dt: number) {
   return true;
 }
 
+function clearShot(from: Point, to: Point) {
+  const count = Math.ceil(distance(from, to) * 10);
+  for (let i = 1; i <= count; i++) {
+    const p = { x: from.x + (to.x - from.x) * i / count, y: from.y + (to.y - from.y) * i / count };
+    if (maps[zone].blocked(p)) return false;
+  }
+  return true;
+}
+
 function cast(index: number) {
   const spell = spells[index];
+  if (index === 3 && !tempestLearned) { announce('Read the Belfry Tome to learn Tempest Arc.'); return; }
   if (mana < spell.cost) { announce('Not enough MANA.'); return; }
   if (index === 1 && hero.hp === maxHits) { announce('Your HITS are full.'); return; }
+  if (index === 3) {
+    const canTarget = (e: Enemy) => e.body.hp > 0 && distance(hero, e.body) < 7 &&
+      Math.abs(hero.z - e.body.z) <= 8 && clearShot(hero, e.body);
+    const priority = selected ?? pointedEnemy();
+    const target = priority && canTarget(priority) ? priority : zoneEnemies[zone].filter(canTarget)
+      .sort((a, b) => distance(hero, a.body) - distance(hero, b.body))[0];
+    if (!target) { announce('No foe in reach of Tempest Arc.'); return; }
+    mana -= spell.cost;
+    const from = { ...hero, z: hero.z + air + 22 };
+    hero.direction = directionOf(target.body.x - hero.x, target.body.y - hero.y);
+    arc = { from, to: { ...target.body, z: target.body.z + 25 }, age: 0 };
+    damage(target, 38);
+    sparks.push({ p: arc.to, z: arc.to.z, age: 0, kind: 'tempest' });
+    impact(target.body);
+    return;
+  }
   mana -= spell.cost;
   if (index === 0) {
     const target = selected?.body ?? pointedEnemy()?.body;
@@ -322,14 +381,68 @@ function cast(index: number) {
   }
 }
 
-const chestLoot: Record<Exclude<Site, 'door' | 'relic'>, [Item, number][]> = {
+function enterZone(next: Zone, position: Point) {
+  zone = next;
+  Object.assign(hero, position, { z: maps[zone].terrain(position.x, position.y)!, gait: 0, swing: 0, flash: 0 });
+  Object.assign(camera, cameraAt(hero));
+  Object.assign(view, camera);
+  stop();
+  melee = steer = leap = arc = null;
+  air = swingCooldown = frozenUntil = punch.until = 0;
+  projectiles = [];
+  sparks = [];
+  messages = [];
+  combat = false;
+  insideLast = inSanctuary();
+  fade = insideLast ? .06 : 1;
+  dark = zone === 'catacombs' ? .82 : night ? .86 : insideLast ? .42 : .065;
+}
+
+const chestLoot = {
   landing: [['Brass Key', 1], ['Crowns', 10]],
   sanctuary: [['Sanctuary Key', 1], ['Healing Tonic', 1], ['Mana Phial', 1]],
   sea: [['Tempered Broadsword', 1], ['Mana Phial', 1], ['Crowns', 16]],
   ridge: [['Obsidian Plate', 1], ['Crowns', 18], ['Mana Phial', 2]],
-};
+  armorCache: [['Obsidian Plate', 1], ['Mana Phial', 2], ['Crowns', 11]],
+  floodCache: [['Mana Phial', 3], ['Crowns', 24], ['Healing Tonic', 2]],
+} satisfies Partial<Record<Site, [Item, number][]>>;
 
 function open(o: Prop) {
+  if (o.kind === 'stairs') {
+    if (zone === 'headland' && !count('Brass Key') && !returned) {
+      say('The crypt stair is sealed with brass.', o);
+      return;
+    }
+    const next = zone === 'headland' ? 'catacombs' : 'headland';
+    if (next === 'catacombs') descended = cryptStair.open = true;
+    enterZone(next, arrivals[next]);
+    sound('door');
+    announce(next === 'catacombs' ? 'Chapter II  /  The Sunken Catacombs' : 'Returned to the Gothic Sanctuary');
+    return;
+  }
+  if (o.kind === 'lever') {
+    if (winch.open) { say('The portcullis is raised.', o); return; }
+    winch.open = portcullis.open = true;
+    sound('door');
+    announce('The Belfry portcullis rises.');
+    return;
+  }
+  if (o.kind === 'tome') {
+    if (knight.body.hp) { say('The Abyssal Knight binds the tome.', o); return; }
+    if (tempestLearned) { say('You know Tempest Arc.', o); return; }
+    tempestLearned = o.open = true;
+    sound('item');
+    announce('Tempest Arc learned  /  Press 4 to cast');
+    return;
+  }
+  if (o.kind === 'portcullis') {
+    if (o.open) {
+      const exit = hero.x < o.x ? { x: 26.2, y: 14.5, z: 12 } : { x: 23.45, y: 14.5, z: 8 };
+      walkTo(exit);
+    }
+    else say('An iron winch controls these bars.', o);
+    return;
+  }
   if (o.kind === 'gate') {
     if (o.open) say('The Sanctuary door stands open.', o);
     else if (count('Brass Key')) {
@@ -339,17 +452,20 @@ function open(o: Prop) {
     } else say('The Sanctuary door needs a Brass Key.', o);
     return;
   }
-  if (!o.id || o.id === 'door') return;
+  if (o.kind !== 'chest' || !o.id) return;
   if (o.open) { say('Empty.', o); return; }
   if (o.id === 'relic' && boss.body.hp > 0) { say('The Tide Revenant seals the reliquary.', o); return; }
   if (o.id === 'relic' && !count('Sanctuary Key')) { say('The lock bears the Sanctuary seal.', o); return; }
+  if (o.id === 'clapperChest' && knight.body.hp > 0) { say('The Abyssal Knight guards the clapper.', o); return; }
   o.open = true;
   sound('chest');
   if (o.id === 'relic') { add('Tidebell'); announce('Tidebell recovered. Return to Ivo.'); }
-  else {
-    for (const [item, quantity] of chestLoot[o.id]) add(item, quantity);
+  else if (o.id === 'clapperChest') { add('Sunken Bell Clapper'); announce('Clapper recovered. Return to Ivo.'); }
+  else if (Object.hasOwn(chestLoot, o.id)) {
+    const loot = chestLoot[o.id as keyof typeof chestLoot];
+    for (const [item, quantity] of loot) add(item, quantity);
     if (o.id === 'sea') seaFound = true;
-    say(chestLoot[o.id][0][0] + ' recovered', o);
+    say(loot[0][0] + ' recovered', o);
   }
 }
 
@@ -357,13 +473,20 @@ function speak(npc: Actor) {
   stop();
   npc.direction = directionOf(hero.x - npc.x, hero.y - npc.y);
   let line: string;
-  if (returned) line = npc === ivo ? 'The bell is silent. Saltwake remembers thy name, Warden.' :
-    npc === mara ? 'Even the surf is still. The bell has come home.' : 'A fair tide at last. Thou hast earned thy rest.';
+  if (count('Sunken Bell Clapper')) line = npc === ivo ? 'That is the voice the Tidebell lost. Let me lay its clapper to rest.' :
+    npc === mara ? 'The sea grew quiet when thou returned. Bring what thou found to Ivo.' : 'Take that bronze to Ivo. He knows what it cost to bring it home.';
+  else if (clapperReturned && returned) line = npc === ivo ? 'Bell and clapper lie at peace. The dead can sleep beneath the Sanctuary.' :
+    npc === mara ? 'For the first time in years, the tide has no voice.' : 'Thou hast earned a dry hearth and a fair price, Warden.';
   else if (count('Tidebell')) line = npc === ivo ? 'I hear it in thy pack. Give me the Tidebell, and I shall seal the old covenant.' :
     'That bell maketh no sound, yet I hear it. Bring it to Ivo.';
+  else if (returned || descended && !clapperReturned && npc !== ivo) line = npc === ivo ? 'Beneath the Sanctuary lies a broken causeway. Leap its breach, raise the Belfry gate, and bring me the lost clapper.' :
+    npc === mara ? 'The Catacombs were built before the quay. The tide still reaches into their lowest rooms.' :
+    'Take a torch and a mana phial below. Even the flame in thy hand can show where the stone ends.';
   else if (boss.body.hp <= 0) line = npc === ivo ? 'The Revenant has fallen. Open the eastern reliquary with the Sanctuary Key.' :
     'The mist lifts above the Barrow. Didst thou find what it guarded?';
-  else if (count('Sanctuary Key')) line = npc === ivo ? 'Up the eastern stairs, across the graves. Strike when the Revenant lowers its guard.' :
+  else if (count('Sanctuary Key')) line = npc === ivo ?
+    descended && !clapperReturned ? 'Leap the broken causeway to seek the clapper. Above ground, the silver key opens the Barrow reliquary.' :
+    'Up the eastern stairs, across the graves. Strike when the Revenant lowers its guard.' :
     'That silver key is Barrow work. Take a tonic if thou art bound east.';
   else if (gate.open) line = npc === ivo ? 'The silver key lies inside by the altar. It opens the Barrow reliquary.' :
     'The sanctuary is open? Then Ivo can lead thee to the bell.';
@@ -383,12 +506,26 @@ function finishChapter() {
   xp += 24;
   mana = maxMana;
   hero.hp = maxHits;
-  dialogue = { actor: ivo, line: 'The bell is home. Bear the Runed Blade and my blessing. The drowned shall trouble us no more.' };
+  dialogue = { actor: ivo, line: 'The bell is home. Bear the Runed Blade and my blessing. The stair within the Sanctuary leads to the Sunken Catacombs.' };
   announce('Chapter I complete  /  Runed Blade and blessing');
   sound('chest');
 }
 
+function finishCatacombs() {
+  if (!count('Sunken Bell Clapper') || clapperReturned) return;
+  spend('Sunken Bell Clapper');
+  add('Crowns', 24);
+  add('Mana Phial', 2);
+  clapperReturned = tempestLearned = true;
+  mana = maxMana;
+  hero.hp = maxHits;
+  dialogue = { actor: ivo, line: 'The bell below is quiet. Take these crowns and phials, and remember the storm-calling rite of the Belfry.' };
+  announce('Chapter II complete  /  Tempest Arc and 24 crowns');
+  sound('chest');
+}
+
 function updateEnemies(dt: number) {
+  const enemies = zoneEnemies[zone];
   for (const [i, enemy] of enemies.entries()) {
     const a = enemy.body;
     if (!a.hp) continue;
@@ -397,14 +534,14 @@ function updateEnemies(dt: number) {
     const alert = sameTier && d < (enemy.noticed ? 6.2 : 3.8) && distance(hero, enemy.home) < 8;
     enemy.noticed = alert;
     enemy.cooldown = Math.max(0, enemy.cooldown - dt);
-    const reach = enemy === boss ? 1.35 : 1.03;
+    const reach = isBoss(enemy) ? 1.35 : 1.03;
     if (alert) lastThreat = time;
     if (enemy.windup > 0) {
       enemy.windup = Math.max(0, enemy.windup - dt);
       if (enemy.windup > 0) continue;
       a.swing = swingLength;
-      enemy.cooldown = enemy === boss ? 1.05 : 1.35;
-      if (sameTier && d < reach + .35 && air < 7 && hero.hp > 0) {
+      enemy.cooldown = isBoss(enemy) ? 1.05 : 1.35;
+      if (sameTier && d < reach + .35 && clearShot(a, hero) && air < 7 && hero.hp > 0) {
         const hit = Math.max(2, enemy.damage - armor());
         hero.hp = Math.max(0, hero.hp - hit);
         hero.flash = .18;
@@ -417,10 +554,11 @@ function updateEnemies(dt: number) {
     if (alert && d < reach) {
       a.gait = 0;
       a.direction = directionOf(hero.x - a.x, hero.y - a.y);
-      if (!enemy.cooldown) enemy.windup = enemy === boss ? .82 : .65;
+      if (!enemy.cooldown) enemy.windup = isBoss(enemy) ? .82 : .65;
       continue;
     }
-    const target = alert ? hero : enemy.home;
+    const patrol = enemy.patrol && Math.floor(time / 3 + i) % 2 ? enemy.patrol : enemy.home;
+    const target = alert ? hero : patrol;
     let dx = target.x - a.x, dy = target.y - a.y;
     for (const other of enemies) {
       if (other === enemy || other.body.hp <= 0) continue;
@@ -444,9 +582,10 @@ function updateMagic(dt: number) {
     bolt.age += dt;
     bolt.p.x += bolt.v.x * dt;
     bolt.p.y += bolt.v.y * dt;
-    const struck = enemies.find(e => e.body.hp > 0 && distance(e.body, bolt.p) < .67 && Math.abs(e.body.z - bolt.z) < 11);
+    const wall = maps[zone].blocked(bolt.p);
+    const struck = !wall && zoneEnemies[zone].find(e => e.body.hp > 0 && distance(e.body, bolt.p) < .67 && Math.abs(e.body.z - bolt.z) < 11);
     if (struck) damage(struck, 25);
-    if (struck || blocked(bolt.p) || bolt.age >= .88) {
+    if (struck || wall || bolt.age >= .88) {
       sparks.push({ p: bolt.p, z: bolt.z + 21, age: 0, kind: 'fire' });
       impact(bolt.p);
       return false;
@@ -458,14 +597,12 @@ function updateMagic(dt: number) {
 
 function update(dt: number) {
   if (!hero.hp) {
-    Object.assign(hero, actor('warden', start.x, start.y, maxHits, 1));
+    const diedBelow = zone === 'catacombs';
+    enterZone(zone, diedBelow ? cryptArrival : start);
+    hero.hp = maxHits;
+    hero.direction = 1;
     mana = maxMana;
-    leap = null;
-    air = 0;
-    combat = false;
-    melee = null;
-    stop();
-    announce('Mara pulled you from the tide.');
+    announce(diedBelow ? 'You awaken beside the crypt stairs.' : 'Mara pulled you from the tide.');
   }
   if (!isModal()) {
     if (updateMelee(dt)) return;
@@ -511,32 +648,35 @@ function update(dt: number) {
       updateMagic(dt);
       light = Math.max(0, light - dt);
       swingCooldown = Math.max(0, swingCooldown - dt);
-      for (const a of [hero, ...enemies.map(e => e.body)]) {
+      for (const a of [hero, ...zoneEnemies[zone].map(e => e.body)]) {
         a.swing = Math.max(0, a.swing - dt);
         a.flash = Math.max(0, a.flash - dt);
       }
     }
   }
-  const inRoom = inside(hero);
+  const inRoom = inSanctuary();
   if (inRoom !== insideLast) sound('door');
   insideLast = inRoom;
   fade += clamp((inRoom ? .06 : 1) - fade, -dt * 3.4, dt * 3.4);
-  const darkness = night ? .86 : inRoom ? .42 : .065;
+  const darkness = zone === 'catacombs' ? .82 : night ? .86 : inRoom ? .42 : .065;
   dark += clamp(darkness - dark, -dt * 2, dt * 2);
   messages = messages.filter(m => (m.age += dt) < 2.4);
   if (!isModal()) sparks = sparks.filter(spark => (spark.age += dt) < bursts[spark.kind].life);
+  if (arc && (arc.age += dt) > .38) arc = null;
   crackle -= dt;
   if (crackle <= 0) {
-    const nearest = Math.min(...props.filter(p => p.kind === 'fire' || p.kind === 'brazier').map(p => distance(hero, p)));
+    const nearest = Math.min(...zoneProps[zone].filter(p => p.kind === 'fire' || p.kind === 'brazier').map(p => distance(hero, p)));
     if (nearest < 4) sound('flame', (4 - nearest) / 4);
     crackle = .25 + (Math.sin(time * 15) + 1) * .13;
   }
 }
 
-const storageKey = 'saltwake.chapter1.v1';
-const sites = props.filter(p => p.id);
-interface Snapshot {
-  version: 1;
+const storageKey = 'saltwake.chronicle.v2', legacyKey = 'saltwake.chapter1.v1';
+const sites = [...headlandProps, ...catacombProps].filter(p => p.id);
+type SavedEnemy = Point & { hp: number; claimed: boolean };
+
+interface ChapterOneSave {
+  version: 1 | 2;
   hero: Anchor & { hp: number; direction: number };
   bag: Pack[];
   gear: Gear;
@@ -548,40 +688,70 @@ interface Snapshot {
   seaFound: boolean;
   night: boolean;
   opened: Site[];
-  enemies: (Point & { hp: number; claimed: boolean })[];
+  enemies: SavedEnemy[];
 }
+
+interface Snapshot extends ChapterOneSave {
+  version: 2;
+  zone: Zone;
+  descended: boolean;
+  clapperReturned: boolean;
+  tempestLearned: boolean;
+  cryptEnemies: SavedEnemy[];
+}
+
+const saveEnemies = (foes: Enemy[]): SavedEnemy[] =>
+  foes.map(({ body, claimed }) => ({ x: body.x, y: body.y, hp: body.hp, claimed }));
+const freshEnemies = (foes: Enemy[]): SavedEnemy[] =>
+  foes.map(e => ({ ...e.home, hp: e.max, claimed: false }));
 
 function snapshot(): Snapshot {
   return {
-    version: 1, hero: { x: hero.x, y: hero.y, z: hero.z, hp: hero.hp, direction: hero.direction },
-    bag, gear, mana, xp, light, blessed, returned, seaFound, night,
+    version: 2, zone, hero: { x: hero.x, y: hero.y, z: hero.z, hp: hero.hp, direction: hero.direction },
+    bag, gear, mana, xp, light, blessed, returned, seaFound, night, descended, clapperReturned, tempestLearned,
     opened: sites.filter(p => p.open).map(p => p.id!),
-    enemies: enemies.map(({ body, claimed }) => ({ x: body.x, y: body.y, hp: body.hp, claimed })),
+    enemies: saveEnemies(coastEnemies), cryptEnemies: saveEnemies(cryptEnemies),
   };
 }
 
-function validateSave(value: unknown): value is Snapshot {
+function readSave(value: unknown): Snapshot | undefined {
   const object = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
   const number = (n: unknown, low: number, high: number): n is number =>
     typeof n === 'number' && Number.isFinite(n) && n >= low && n <= high;
-  const point = (p: unknown): p is Record<string, unknown> =>
-    object(p) && number(p.x, 0, 48) && number(p.y, 0, 36) && terrain(p.x, p.y) !== null;
-  if (!object(value) || value.version !== 1) return false;
-  const { hero, bag, gear, opened, enemies: foes } = value;
-  if (!point(hero) || !number(hero.hp, 1, maxHits) || !number(hero.direction, 0, 7) || !number(hero.z, 0, 24) ||
-      !number(value.mana, 0, maxMana) || !number(value.xp, 0, 500) || !number(value.light, 0, 45)) return false;
-  if (![value.blessed, value.returned, value.seaFound, value.night].every(v => typeof v === 'boolean')) return false;
+  const flag = (v: unknown) => typeof v === 'boolean';
+  const point = (p: unknown, map: typeof headland): p is Record<string, unknown> =>
+    object(p) && number(p.x, 0, map.width) && number(p.y, 0, map.height) && map.terrain(p.x, p.y) !== null;
+  const foes = (saved: unknown, roster: Enemy[], map: typeof headland): saved is SavedEnemy[] =>
+    Array.isArray(saved) && saved.length === roster.length && saved.every((f, i) =>
+      point(f, map) && number(f.hp, 0, roster[i].max) && flag(f.claimed));
+
+  if (!object(value) || value.version !== 1 && value.version !== 2) return;
+  const savedZone = value.version === 1 ? 'headland' : value.zone;
+  if (savedZone !== 'headland' && savedZone !== 'catacombs') return;
+  const { hero, bag, gear, opened, enemies } = value;
+  if (!point(hero, maps[savedZone]) || !number(hero.hp, 1, maxHits) || !number(hero.direction, 0, 7) ||
+      !Number.isInteger(hero.direction) || !number(hero.z, 0, 24) || !number(value.mana, 0, maxMana) ||
+      !number(value.xp, 0, 500) || !number(value.light, 0, 45)) return;
+  if (![value.blessed, value.returned, value.seaFound, value.night].every(flag)) return;
   if (!Array.isArray(bag) || !bag.every(i => object(i) && isItem(i.item) && number(i.count, 1, 10000) &&
     Number.isInteger(i.count) && number(i.x, 10, pocket.w - 10) && number(i.y, 10, pocket.h - 10)) ||
-    new Set(bag.map(i => i.item)).size !== bag.length) return false;
+    new Set(bag.map(i => i.item)).size !== bag.length) return;
   if (!object(gear) || !gearSlots.every(slot => {
     const item = gear[slot];
     return item === null || isItem(item) && items[item].slot === slot &&
       (startingGear[slot] === item || bag.some(entry => entry.item === item));
-  })) return false;
-  return Array.isArray(opened) && opened.every(id => sites.some(p => p.id === id)) &&
-    Array.isArray(foes) && foes.length === enemies.length && foes.every((f, i) =>
-      point(f) && number(f.hp, 0, enemies[i].max) && typeof f.claimed === 'boolean');
+  })) return;
+  const allowedSites = value.version === 1 ? headlandProps : sites;
+  if (!Array.isArray(opened) || !opened.every(id => allowedSites.some(p => p.id && p.id === id)) ||
+      !foes(enemies, coastEnemies, headland)) return;
+
+  if (value.version === 1) {
+    return { ...(value as unknown as ChapterOneSave), version: 2, zone: savedZone, descended: false,
+      clapperReturned: false, tempestLearned: false, cryptEnemies: freshEnemies(cryptEnemies) };
+  }
+  if (![value.descended, value.clapperReturned, value.tempestLearned].every(flag) ||
+      !foes(value.cryptEnemies, cryptEnemies, catacombs)) return;
+  return value as unknown as Snapshot;
 }
 
 function save() {
@@ -595,37 +765,35 @@ function save() {
 
 function restore(state: Snapshot) {
   for (const p of sites) p.open = state.opened.includes(p.id!);
-  const position = ground(state.hero) === null ? start : state.hero;
-  Object.assign(hero, actor('warden', position.x, position.y, state.hero.hp, state.hero.direction));
-  for (const [i, old] of state.enemies.entries()) {
-    const enemy = enemies[i], p = ground(old) === null ? enemy.home : old;
-    Object.assign(enemy.body, actor(enemy.body.role, p.x, p.y, old.hp, 2));
-    Object.assign(enemy, { claimed: old.claimed, cooldown: .6, windup: 0, noticed: false });
+  portcullis.open = winch.open;
+  const map = maps[state.zone];
+  const fallback = state.zone === 'catacombs' ? cryptArrival :
+    inside(state.hero) ? sanctuaryReturn :
+    gate.open && distance(state.hero, gate) < 1.6 ? { x: gate.x, y: state.hero.y } : start;
+  const position = worldGround(state.hero, map) === null ? fallback : state.hero;
+  ({ gear, bag, mana, xp, light, blessed, returned, seaFound, night, descended, clapperReturned, tempestLearned } = state);
+  enterZone(state.zone, position);
+  hero.hp = state.hero.hp;
+  hero.direction = state.hero.direction;
+  for (const [area, saved] of [['headland', state.enemies], ['catacombs', state.cryptEnemies]] as const) {
+    for (const [i, old] of saved.entries()) {
+      const enemy = zoneEnemies[area][i];
+      const p = worldGround(old, maps[area]) === null ? enemy.home : old;
+      Object.assign(enemy.body, { x: p.x, y: p.y, z: maps[area].terrain(p.x, p.y), hp: old.hp,
+        direction: 2, gait: 0, swing: 0, flash: 0 });
+      Object.assign(enemy, { claimed: old.claimed, cooldown: .6, windup: 0, noticed: false });
+    }
   }
-  ({ gear, bag, mana, xp, light, blessed, returned, seaFound, night } = state);
-  Object.assign(camera, cameraAt(hero));
-  leap = null;
-  air = swingCooldown = frozenUntil = 0;
-  punch.until = 0;
-  melee = steer = null;
   lastThreat = time - 4;
-  insideLast = inside(hero);
-  fade = insideLast ? .06 : 1;
-  resetArmed = false;
-  combat = false;
-  dialogue = null;
-  projectiles = [];
-  sparks = [];
-  messages = [];
-  stop();
+  closeAll();
 }
 
 function load() {
   try {
-    const stored = localStorage.getItem(storageKey);
+    const stored = localStorage.getItem(storageKey) ?? localStorage.getItem(legacyKey);
     if (!stored) { announce('There is no saved Chronicle.'); return; }
-    const state: unknown = JSON.parse(stored);
-    if (!validateSave(state)) { announce('This Chronicle could not be read.'); return; }
+    const state = readSave(JSON.parse(stored));
+    if (!state) { announce('This Chronicle could not be read.'); return; }
     restore(state);
     announce('Chronicle restored.');
     sound('item');
@@ -635,17 +803,20 @@ function load() {
 function reset() {
   if (!resetArmed) {
     resetArmed = true;
-    announce('Press Reset again to erase the saved chapter.');
+    announce('Press Reset again to erase the saved Chronicle.');
     return;
   }
-  try { localStorage.removeItem(storageKey); }
-  catch { announce('This browser could not erase the Chronicle.'); return; }
+  try {
+    localStorage.removeItem(legacyKey);
+    localStorage.removeItem(storageKey);
+  } catch { announce('This browser could not erase the Chronicle.'); return; }
   restore({
-    version: 1, hero: { ...start, z: 0, hp: maxHits, direction: 1 }, bag: startingPack(), gear: { ...startingGear },
-    mana: maxMana, xp: 0, light: 0, blessed: false, returned: false, seaFound: false, night: false,
-    opened: [], enemies: enemies.map(e => ({ ...e.home, hp: e.max, claimed: false })),
+    version: 2, zone: 'headland', hero: { ...start, z: 0, hp: maxHits, direction: 1 },
+    bag: startingPack(), gear: { ...startingGear }, mana: maxMana, xp: 0, light: 0,
+    blessed: false, returned: false, seaFound: false, night: false, descended: false,
+    clapperReturned: false, tempestLearned: false, opened: [],
+    enemies: freshEnemies(coastEnemies), cryptEnemies: freshEnemies(cryptEnemies),
   });
-  closeAll();
   announce('A new tide rises.');
 }
 
@@ -668,11 +839,12 @@ function paintDialogue() {
     dialogue = null;
     overlay = 'shop';
   });
+  else if (npc === ivo && count('Sunken Bell Clapper')) action({ x: x - 59, y: yy, w: 118, h: 13 }, 'Return the Clapper', finishCatacombs);
   else if (npc === ivo && count('Tidebell')) action({ x: x - 53, y: yy, w: 106, h: 13 }, 'Return the Tidebell', finishChapter);
   else if (npc === mara && !seaFound) action({ x: x - 65, y: yy, w: 130, h: 13 }, 'What lies beyond the quay?', () => {
     dialogue = { actor: mara, line: 'Three stone piers mark the old crossing. Face down and left, then leap from the edge. The far chest is thine.' };
   });
-  action({ x: x - 27, y: yy + (npc === kael || npc === ivo && count('Tidebell') || npc === mara && !seaFound ? 17 : 0), w: 54, h: 13 },
+  action({ x: x - 27, y: yy + (npc === kael || npc === ivo && (count('Tidebell') || count('Sunken Bell Clapper')) || npc === mara && !seaFound ? 17 : 0), w: 54, h: 13 },
     'Farewell', goodbye);
 }
 
@@ -704,32 +876,43 @@ function paintBook(open: Overlay) {
       const yy = y + 53 + 39 * i;
       label((i + 1) + '  ' + spell.name, x + 19, yy, '#e8cc9c');
       wrap(spell.detail, 147).forEach((row, n) => label(row, x + 19, yy + 12 + n * 9, '#cbd0c7'));
-      action({ x: x + w - 78, y: yy + 2, w: 60, h: 16 }, spell.cost + ' MANA', () => {
+      const learned = i !== 3 || tempestLearned;
+      action({ x: x + w - 78, y: yy + 2, w: 60, h: 16 }, learned ? spell.cost + ' MANA' : 'Sealed', () => {
         cast(i);
         closeAll();
-      }, mana >= spell.cost);
+      }, learned && mana >= spell.cost);
     }
     return;
   }
-  const tasks: [boolean, string][] = [
-    [!!count('Brass Key'), 'Find Mara’s Brass Key in the quay chest.'],
+  const first: [boolean, string][] = [
+    [!!count('Brass Key'), "Find Mara's Brass Key in the quay chest."],
     [!!gate.open, 'Open the Sanctuary above the causeway.'],
     [!!count('Sanctuary Key'), 'Recover the silver Sanctuary Key.'],
-    [boss.body.hp === 0, 'Defeat the Tide Revenant on the Barrow dais.'],
+    [!boss.body.hp, 'Defeat the Tide Revenant on the Barrow dais.'],
     [returned || !!count('Tidebell'), 'Open the reliquary and take the Tidebell.'],
     [returned, 'Return the Tidebell to Ivo.'],
   ];
-  label(returned ? "CHAPTER I COMPLETE  /  IVO'S BLESSING" : 'CHAPTER I  /  THE COVENANT', x + 18, y + 33, '#e4c68b');
-  const next = tasks.findIndex(([done]) => !done);
-  tasks.forEach(([done, task], i) => label((done ? '+' : i === next ? '>' : '-') + '  ' + task.replace('’', "'"),
-    x + 18, y + 47 + i * 10, done ? '#a3c792' : i === next ? '#f3e1be' : '#9fa3a2'));
-  label((seaFound ? '+' : '-') + '  Sea stacks / Gilded chest', x + 18, y + 109, seaFound ? '#a3c792' : '#bdad8a');
-  label('WASD / Arrows / Click to move   Shift to run', x + 18, y + 126, '#a7b7b9');
-  label('Space jump   F strike   1-3 cast   M spells', x + 18, y + 137, '#a7b7b9');
-  label('B gear   I pack   L night   U sound', x + 18, y + 148, '#a7b7b9');
-  action({ x: x + 18, y: y + 160, w: 63, h: 16 }, 'Save F5', save);
-  action({ x: x + 88, y: y + 160, w: 63, h: 16 }, 'Load F9', load);
-  action({ x: x + 158, y: y + 160, w: 87, h: 16 }, resetArmed ? 'Confirm reset' : 'Reset', reset);
+  const second: [boolean, string][] = [
+    [descended, 'Descend the crypt stair inside the Sanctuary.'],
+    [!!winch.open, 'Leap the causeway and raise the portcullis.'],
+    [!knight.body.hp, 'Defeat the Abyssal Knight in the Belfry Vault.'],
+    [tempestLearned, 'Learn Tempest Arc from the Belfry Tome or Ivo.'],
+    [clapperReturned || !!count('Sunken Bell Clapper'), 'Recover the Sunken Bell Clapper.'],
+    [clapperReturned, 'Return the Clapper to Ivo.'],
+  ];
+  function chapter(title: string, top: number, tasks: [boolean, string][]) {
+    label(title, x + 17, y + top, '#e4c68b');
+    const next = tasks.findIndex(([done]) => !done);
+    tasks.forEach(([done, task], i) => label((done ? '+' : i === next ? '>' : '-') + '  ' + task,
+      x + 17, y + top + 14 + i * 10, done ? '#a3c792' : i === next ? '#f3e1be' : '#9fa3a2'));
+  }
+  chapter('CHAPTER I  /  THE TIDEBELL' + (returned ? '   COMPLETE' : ''), 31, first);
+  chapter('CHAPTER II  /  THE SUNKEN CATACOMBS' + (clapperReturned ? '   COMPLETE' : ''), 108, second);
+  label((seaFound ? '+' : '-') + '  Sea stacks / Gilded chest', x + 17, y + 186, seaFound ? '#a3c792' : '#bdad8a');
+  label('Space jump   F strike   1-4 cast   M spells', x + 17, y + 199, '#a7b7b9');
+  action({ x: x + 17, y: y + 213, w: 63, h: 16 }, 'Save F5', save);
+  action({ x: x + 87, y: y + 213, w: 63, h: 16 }, 'Load F9', load);
+  action({ x: x + 157, y: y + 213, w: 87, h: 16 }, resetArmed ? 'Confirm reset' : 'Reset', reset);
 }
 
 const inspection: Record<Prop['kind'], string> = {
@@ -752,14 +935,21 @@ const inspection: Record<Prop['kind'], string> = {
   fungi: 'Amber caps crowd the wet stone.',
   brazier: 'The brazier burns with a resinous flame.',
   wallX: 'Pale mortar binds the Sanctuary stones.',
-  wallY: 'Pale mortar binds the Sanctuary stones.',
+  wallY: 'Pale mortar binds the hewn stones.',
+  wallFront: 'Pale mortar binds the Sanctuary stones.',
+  stairs: 'The stone stairs vanish into darkness.',
+  sarcophagus: 'The knight on the lid has no name.',
+  portcullis: 'An iron winch controls these bars.',
+  lever: 'The winch raises the Belfry portcullis.',
+  tome: 'A storm-calling rite is written here.',
   roof: 'Heavy slates cover the Sanctuary.',
   web: 'Webs fill the cracks in the old stones.',
 };
 const bounds: Partial<Record<Prop['kind'], [number, number]>> = {
   boat: [28, 23], chest: [14, 25], gate: [15, 51], stall: [23, 43], fire: [11, 18], column: [9, 45],
   ritual: [17, 12], altar: [12, 23], grave: [7, 17], brazier: [9, 32], oak: [28, 61], dead: [25, 56],
-  box: [8, 14], barrel: [7, 13], wallX: [6, 32], wallY: [6, 32],
+  box: [8, 14], barrel: [7, 13], wallX: [11, 32], wallY: [11, 32], wallFront: [13, 35],
+  stairs: [15, 27], portcullis: [25, 47], lever: [9, 18], sarcophagus: [15, 15], tome: [10, 21],
 };
 const depth = (p: Anchor) => p.x + p.y + p.z * .012;
 
@@ -769,22 +959,23 @@ function draw(dt: number) {
   camera.y += (aim.y - camera.y) * blend;
   const recoil = clamp((punch.until - last) / 110, 0, 1);
   Object.assign(view, { x: Math.round(camera.x + punch.x * recoil), y: Math.round(camera.y + punch.y * recoil) });
-  drawGround(view, time);
+  const dungeon = zone === 'catacombs', enemies = zoneEnemies[zone];
+  drawGround(view, time, dungeon);
   const layers: { depth: number; paint: () => void }[] = [], lights: Light[] = [];
-  for (const o of props) {
+  for (const o of zoneProps[zone]) {
     const p = project(o.x, o.y, o.z), x = p.x + view.x, y = p.y + view.y;
     if (x < -110 || x > width + 110 || y < -22 || y > height + 105) continue;
-    layers.push({ depth: depth(o), paint: () => {
+    layers.push({ depth: depth(o) + (o.kind === 'roof' ? 6.4 : 0), paint: () => {
       g.globalAlpha = o.cutaway ? fade : 1;
       drawProp(o, view, time);
       g.globalAlpha = 1;
     } });
-    const r = o.kind === 'fire' ? 88 : o.kind === 'brazier' ? 66 :
+    const r = o.kind === 'fire' ? 88 : o.kind === 'brazier' ? dungeon ? 64 : 66 :
       o.kind === 'ritual' ? 40 : o.kind === 'altar' && insideLast ? 60 : 0;
     if (r) lights.push({ x, y: y - (o.kind === 'brazier' || o.kind === 'altar' ? 17 : 6),
       radius: r + Math.sin(time * 8 + o.x) * 2.6, strength: o.kind === 'ritual' ? .82 : 1.44 });
   }
-  for (const a of [hero, ...locals, ...enemies.map(e => e.body)]) {
+  for (const a of [hero, ...(dungeon ? [] : townspeople), ...enemies.map(e => e.body)]) {
     const p = screen(a, view);
     if (p.x < -40 || p.x > width + 40 || p.y < -10 || p.y > height + 50) continue;
     const e = enemies.find(e => e.body === a);
@@ -815,7 +1006,28 @@ function draw(dt: number) {
     lights.push({ x: view.x + p.x, y: view.y + p.y, radius: 53 - spark.age * 70,
       strength: 1.6 * (1 - spark.age / bursts.fire.life) });
   }
+  if (arc) {
+    const p = project(arc.to.x, arc.to.y, arc.to.z);
+    lights.push({ x: view.x + p.x, y: view.y + p.y, radius: 62, strength: 1.25 * (1 - arc.age / .38) });
+  }
   lighting(dark, lights, view);
+  if (arc) {
+    const from = project(arc.from.x, arc.from.y, arc.from.z), to = project(arc.to.x, arc.to.y, arc.to.z);
+    let point = from;
+    g.globalAlpha = Math.min(1, (1 - arc.age / .38) * 2.2);
+    const segments = 8;
+    for (let i = 1; i <= segments; i++) {
+      const t = i / segments, offset = i === segments ? 0 : Math.sin(i * 13 + Math.floor(arc.age * 27)) * 10;
+      const next = { x: from.x + (to.x - from.x) * t + offset * .42,
+        y: from.y + (to.y - from.y) * t + offset };
+      line('#408dcc', view.x + point.x, view.y + point.y, view.x + next.x, view.y + next.y, 4);
+      line('#e3fdff', view.x + point.x, view.y + point.y, view.x + next.x, view.y + next.y, 1);
+      if (i % 3 === 0) line('#86d8ff', view.x + next.x, view.y + next.y,
+        view.x + next.x + 8, view.y + next.y + offset * 1.5);
+      point = next;
+    }
+    g.globalAlpha = 1;
+  }
   if (hero.swing && gear.weapon) slash(me.x, me.y - air, hero.direction, 1 - hero.swing / swingLength);
   for (const bolt of projectiles) {
     const p = project(bolt.p.x, bolt.p.y, bolt.z + 21), x = view.x + p.x, y = view.y + p.y;
@@ -847,17 +1059,22 @@ function draw(dt: number) {
   const floatingLabels: Box[] = [];
   for (const e of enemies) {
     const a = e.body;
-    if (!a.hp || a.hp === e.max && !e.windup) continue;
-    const p = screen(a, view), y = p.y - (a === boss.body ? 57 : 51), w = a === boss.body ? 31 : 23;
+    if (!a.hp || a.hp === e.max && !e.windup && e !== selected && !(isBoss(e) && e.noticed)) continue;
+    const p = screen(a, view), y = p.y - (isBoss(e) ? 57 : 51), w = isBoss(e) ? 31 : 23;
     if (a.hp < e.max) {
       rect(p.x - w / 2, y, w, 5, '#211c2b');
       rect(p.x - w / 2 + 1, y + 1, Math.ceil((w - 2) * a.hp / e.max), 3, '#b45e54');
       rect(p.x - w / 2 + 1, y + 1, Math.ceil((w - 2) * a.hp / e.max), 1, '#ed9580');
     }
     if (a.hp < e.max) floatingLabels.push({ x: p.x - w / 2, y, w, h: 5 });
+    const name = foeNames[a.role];
+    if (name && (e === selected || isBoss(e) && e.noticed)) {
+      label(name, p.x, y - 10, '#e6c997', 10, 'center');
+      floatingLabels.push({ x: p.x - textWidth(name) / 2, y: y - 10, w: textWidth(name), h: 9 });
+    }
     if (e.windup) {
-      label('!', p.x, y - 15, '#ffe197', 14, 'center');
-      floatingLabels.push({ x: p.x - 4, y: y - 16, w: 8, h: 16 });
+      label('!', p.x, y - 23, '#ffe197', 14, 'center');
+      floatingLabels.push({ x: p.x - 4, y: y - 24, w: 8, h: 16 });
     }
   }
 
@@ -896,10 +1113,11 @@ function draw(dt: number) {
     inventory(bag, gear, mouse, drag?.moved ? drag.entry : undefined);
     controls.push({ ...closeBox(pack), run: () => { packOpen = false; } });
   }
-  const district = insideLast ? 'Gothic Sanctuary' : hero.x >= 37 ? 'The Black Ridge' : hero.x >= 24 ? 'Sunken Barrow' :
+  const district = dungeon ? hero.x >= 27 ? 'Submerged Belfry Vault' : 'The Sunken Catacombs' : insideLast ? 'Gothic Sanctuary' : hero.x >= 37 ? 'The Black Ridge' : hero.x >= 24 ? 'Sunken Barrow' :
     hero.x >= 13 ? 'Upper Courtyard' : hero.y >= 19 && hero.x < 9.2 ? 'Sea Stacks' : 'Saltwake Landing';
   label(district, 11, 11, '#ebcea0');
-  label(returned ? 'Chapter I complete' : combat ? 'F strike   1 flame   2 mend   3 light' : 'J chronicle   B gear   I pack   Space jump',
+  label(combat ? 'F strike   1 flame   2 mend   3 light' + (tempestLearned ? '   4 arc' : '') :
+    clapperReturned ? 'Chapter II complete   J chronicle' : 'J chronicle   B gear   I pack   Space jump',
     11, height - 16, '#cdbfa6');
   vitals(hero.hp, mana);
   if (time < bannerUntil) label(banner, width / 2, 13, '#ffe0a1', 12, 'center');
@@ -930,25 +1148,26 @@ function hits(a: Actor, fallen = false) {
 }
 
 function pointedEnemy() {
-  return enemies.filter(e => e.body.hp > 0 && hits(e.body)).sort((a, b) => depth(b.body) - depth(a.body))[0];
+  return zoneEnemies[zone].filter(e => e.body.hp > 0 && hits(e.body)).sort((a, b) => depth(b.body) - depth(a.body))[0];
 }
 
 function pointedLocal() {
-  return locals.filter(a => hits(a)).sort((a, b) => depth(b) - depth(a))[0];
+  if (zone !== 'headland') return;
+  return townspeople.filter(a => hits(a)).sort((a, b) => depth(b) - depth(a))[0];
 }
 
 function pointedCorpse() {
-  return enemies.find(e => !e.body.hp && !e.claimed && hits(e.body, true));
+  return zoneEnemies[zone].find(e => !e.body.hp && !e.claimed && hits(e.body, true));
 }
 
 function pointedProp() {
-  return props.filter(p => {
+  return zoneProps[zone].filter(p => {
     if (p.kind === 'roof' || p.cutaway && insideLast || !insideLast && ['altar', 'books'].includes(p.kind) ||
-        p.id === 'sanctuary' && !insideLast) return false;
+        (p.id === 'sanctuary' || p === cryptStair) && !insideLast) return false;
     const at = project(p.x, p.y, p.z), [w, h] = bounds[p.kind] ?? [6, 12];
     return within(mouse, { x: at.x + view.x - w, y: at.y + view.y - h, w: 2 * w, h: h + 7 });
   }).sort((a, b) => {
-    const priority = (p: Prop) => p.kind === 'gate' || p.kind === 'chest' ? 1 : 0;
+    const priority = (p: Prop) => ['gate', 'chest', 'stairs', 'lever', 'tome', 'portcullis'].includes(p.kind) ? 1 : 0;
     return priority(b) - priority(a) || depth(b) - depth(a);
   })[0];
 }
@@ -956,7 +1175,7 @@ function pointedProp() {
 function walkToPointer() {
   const target = unproject(mouse.x, mouse.y, view);
   stop();
-  walkTo({ ...target, z: terrain(target.x, target.y) ?? hero.z });
+  walkTo({ ...target, z: maps[zone].terrain(target.x, target.y) ?? hero.z });
 }
 
 function interact(at: Anchor, run: () => void) {
@@ -1056,6 +1275,10 @@ canvas.addEventListener('click', e => {
       add('Crowns', fallen.crowns);
       if (fallen.body.role === 'stalker') add('Mana Phial');
       if (fallen === boss) add('Healing Tonic', 2);
+      if (fallen === knight) {
+        add('Runed Greatsword');
+        announce('Runed Greatsword recovered.');
+      }
       say('+' + fallen.crowns + ' crowns', fallen.body);
       sound('item');
     });
@@ -1068,7 +1291,7 @@ canvas.addEventListener('click', e => {
       const doorway = { x: gate.x, y: 8.25, z: gate.z };
       stop();
       if (!leap) walkTo(doorway);
-    } else if (mark.kind === 'chest' || mark.kind === 'gate') interact(mark, () => open(mark));
+    } else if (['chest', 'gate', 'stairs', 'lever', 'portcullis', 'tome'].includes(mark.kind)) interact(mark, () => open(mark));
     else say(inspection[mark.kind].replaceAll('’', "'"), mark);
     return;
   }
@@ -1108,7 +1331,7 @@ window.addEventListener('keydown', e => {
   if (key === 'c') { combat = !combat; if (!combat) stop(); }
   if (key === 'f' || key === 'enter') strike(selected);
   if (key === ' ') beginJump();
-  if (key === '1' || key === '2' || key === '3') cast(Number(key) - 1);
+  if (['1', '2', '3', '4'].includes(key)) cast(Number(key) - 1);
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => { keys.clear(); drag = steer = null; });

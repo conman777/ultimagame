@@ -3,7 +3,7 @@ import { line, oval, poly, rect } from './draw';
 import { actorSprite } from './sprites';
 import { project, type Point, type View } from './world';
 
-export type Role = 'warden' | 'ferrier' | 'keeper' | 'peddler' | 'drowned' | 'stalker' | 'revenant';
+export type Role = 'warden' | 'ferrier' | 'keeper' | 'peddler' | 'drowned' | 'stalker' | 'revenant' | 'abyssal' | 'catGhoul';
 export interface Actor extends Point {
   role: Role;
   z: number;
@@ -25,7 +25,10 @@ export function person(x: number, y: number, a: Actor, guard: boolean, jump = 0,
     oval(x + 1, y, 7 - jump * .13, 2, '#25292b');
   }
   y -= Math.round(jump);
-  if (actorSprite(x, y, a)) return;
+  if (actorSprite(x, y, a)) {
+    if (gear?.light) heldTorch(x, y, a);
+    return;
+  }
   if (a.hp <= 0) {
     const bone = a.role === 'stalker';
     oval(x + 1, y + 2, 15, 4, '#2e232c');
@@ -42,8 +45,8 @@ export function person(x: number, y: number, a: Actor, guard: boolean, jump = 0,
   const side = Math.sin(angle), front = Math.cos(angle);
   const rear = front < -.28, profile = Math.abs(front) < .3;
   const warden = a.role === 'warden';
-  const bone = a.role === 'stalker', boss = a.role === 'revenant';
-  const monster = a.role === 'drowned' || bone || boss;
+  const bone = a.role === 'stalker', boss = (a.role === 'revenant' || a.role === 'abyssal');
+  const monster = (a.role === 'drowned' || a.role === 'catGhoul') || bone || boss;
   const obsidian = gear?.armor === 'Obsidian Plate';
   const merchant = a.role === 'peddler';
   const hood = a.role === 'keeper';
@@ -201,11 +204,14 @@ export function person(x: number, y: number, a: Actor, guard: boolean, jump = 0,
     line('#d4ba76', hx - 5, py(hy), hx + 5, py(hy), 2);
     rect(hx, py(hy - 2), 2, 2, '#aee5df');
   }
-  if (warden && gear?.light) {
-    rect(x + 12, y - 19, 2, 9, '#967446');
-    rect(x + 11, y - 24, 4, 5, '#c36d38');
-    rect(x + 12, y - 25 - Number(bob > 0), 2, 5, '#ffd273');
-  }
+  if (gear?.light) heldTorch(x, y, a);
+}
+
+function heldTorch(x: number, y: number, a: Actor) {
+  const xx = x + (a.direction > 4 ? -12 : 12), yy = y + Number(Math.sin(a.gait) > .6);
+  rect(xx, yy - 19, 2, 9, '#967446');
+  rect(xx - 1, yy - 24, 4, 5, '#c36d38');
+  rect(xx, yy - 26, 2, 6, '#ffd273');
 }
 
 export function slash(x: number, y: number, direction: number, progress: number) {
