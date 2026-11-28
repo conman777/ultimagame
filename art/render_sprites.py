@@ -558,9 +558,9 @@ def pose(rig, kind, direction, frame, portrait=False):
             fore.rotation_euler.x = -.71 if wind else -.23 if sweep else -.70
             hand.rotation_euler = (-.15 if wind else .5, -.78 if sweep else .4, -.32)
         elif portrait and hero:
-            upper.rotation_euler = (-.16, -.24, .12)
-            fore.rotation_euler.x = -.78
-            hand.rotation_euler = (-1.25, .28, .08)
+            upper.rotation_euler = (-.18, -.32, .05)
+            fore.rotation_euler.x = -.52
+            hand.rotation_euler = (.68, .92, .0)
         else:
             fore.rotation_euler.x = -.72
             hand.rotation_euler = (-.66, .37, -.16)
@@ -1037,7 +1037,7 @@ def main():
             pose(rig,"warden",.15,0,portrait=True)
             light("Studio glint", (-1.9,3.2,3.4), (1.0,.84,.64), 210, 1.4)
             light("Studio rim", (2.6,2.2,-2.4), (.52,.78,1.0), 380, 1.4)
-            atlas("warden_paperdoll",(96,128),1,1,[(0,0,(47,120),41)],probe)
+            atlas("warden_paperdoll",(96,128),1,1,[(0,0,(42,120),40)],probe)
             for lname in ("Studio glint", "Studio rim"):
                 obj = bpy.data.objects.get(lname)
                 if obj:
