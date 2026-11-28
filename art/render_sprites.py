@@ -265,27 +265,31 @@ def drape(name, parent, top, bottom, width, mat, front=False, torn=False):
 
 def sword(hand, boss):
     metal = rust_edge if boss else edge
-    rings("Wrapped grip", [(-.16,.045,.045), (.18,.045,.045)], leather_dark, hand)
-    ellipsoid("Pommel", (0, 0, -.18), (.066,.054,.065), gold, hand, 8)
-    box("Crossguard", (0, 0, .15), (.43 if boss else .35,.085,.07), rust_edge if boss else gold, hand)
-    end = 1.32 if boss else 1.06
-    rings("Diamond section blade", [(.18,.095,.041), (.26,.10,.04), (end-.19,.077,.028),
+    rings("Wrapped grip", [(-.18,.038,.038), (.17,.038,.038)], leather_dark, hand)
+    ellipsoid("Pommel", (0, 0, -.21), (.062,.052,.062), gold, hand, 8)
+    box("Crossguard", (0, 0, .16), (.43 if boss else .42,.072,.058), rust_edge if boss else gold, hand)
+    if not boss:
+        for side in (-1, 1):
+            rod("Quillon tip", (side*.19, 0, .16), (side*.27, 0, .20), .028, .014, gold, hand)
+    end = 1.38 if boss else 1.44
+    blade_w = .095 if boss else .068
+    rings("Diamond section blade", [(.18,blade_w,.034), (.30,blade_w*.96,.032), (end-.24,blade_w*.66,.022),
                                     (end,.001,.001)], metal, hand, sides=4)
-    box("Blade fuller", (0,-.044,.58), (.023,.014,.54), rune if boss else steel, hand, .004)
+    box("Blade fuller", (0,-.034,.66), (.018,.012,.72 if not boss else .54), rune if boss else steel, hand, .003)
     if boss:
         for z in (.39, .57, .75):
             rod("Engraved rune", (-.043,-.039,z), (.039,-.039,z+.054), .012,.008,rune,hand)
 
 
 def shield(hand):
-    outline = [(0,-.48), (.19,-.22), (.27,.15), (.21,.32), (0,.35), (-.21,.32), (-.27,.15), (-.19,-.22)]
-    plate("Kite shield brass rim", outline, -.10, .085, gold, hand, .022)
-    plate("Oxblood enamel", [(x*.86, z*.87) for x,z in outline], -.15, .036, red_dark, hand)
-    box("Gilt heraldic cross", (0,-.185,-.018), (.062,.035,.5), gold, hand)
-    box("Cross arms", (0,-.185,.112), (.31,.035,.054), gold, hand)
-    ellipsoid("Shield boss", (0,-.21,.11), (.085,.052,.072), edge, hand, 8)
+    outline = [(0,-.52), (.21,-.20), (.29,.18), (.23,.36), (0,.39), (-.23,.36), (-.29,.18), (-.21,-.20)]
+    plate("Kite shield brass rim", outline, -.09, .075, gold, hand, .022)
+    plate("Oxblood enamel", [(x*.85, z*.87) for x,z in outline], -.135, .034, red_dark, hand)
+    box("Gilt heraldic cross", (0,-.168,-.018), (.056,.032,.56), gold, hand)
+    box("Cross arms", (0,-.168,.125), (.33,.032,.048), gold, hand)
+    ellipsoid("Shield boss", (0,-.192,.125), (.082,.048,.070), edge, hand, 8)
     for x in (-.19,.19):
-        ellipsoid("Rivet", (x,-.174,.19), (.034,.022,.034), gold, hand, 8)
+        ellipsoid("Rivet", (x,-.158,.22), (.028,.020,.028), gold, hand, 8)
 
 
 def character(kind):
@@ -297,7 +301,49 @@ def character(kind):
     coat = {"ferrier": sea, "peddler": leather, "keeper": red_dark}.get(kind, sea if boss else red)
     torso = joint("Spine", parent=root)
     arms, legs = [], []
-    if npc:
+    if warden:
+        # Heroic 7.5-head dark-fantasy knight silhouette: slender V-taper waist, sculpted cuirass, gorget, armet helm & plume.
+        rings("Waist undercoat", [(1.22,.22,.16), (1.36,.205,.155), (1.50,.24,.175)], leather_dark, torso, sides=12)
+        rings("Gothic cuirass", [(1.42,.235,.185), (1.60,.315,.225), (1.82,.37,.235),
+                                 (1.98,.35,.205), (2.06,.21,.165)], armor, torso, sides=12)
+        # Medial ridge & beveled breastplate placard
+        rod("Cuirass ridge", (0,-.218,1.44), (0,-.252,1.86), .024, .032, edge, torso, sides=6)
+        rod("Chest chevron L", (0,-.246,1.83), (-.27,-.195,1.93), .020, .016, trim, torso, sides=6)
+        rod("Chest chevron R", (0,-.246,1.83), (.27,-.195,1.93), .020, .016, trim, torso, sides=6)
+        # Cross-chest leather baldric & brass clasp
+        rod("Baldric strap", (-.26,-.195,1.96), (.23,-.205,1.34), .036, .036, leather_dark, torso, sides=6)
+        box("Baldric buckle", (-.04,-.245,1.67), (.085,.036,.085), trim, torso, .012)
+        # Sculpted steel gorget & neck collar
+        rings("Gorget collar", [(2.02,.20,.17), (2.11,.155,.145), (2.17,.145,.135)], iron, torso, sides=12)
+        rings("Gorget rim", [(2.03,.215,.185), (2.07,.205,.175)], trim, torso, sides=12)
+        # Articulated fauld & hip tassets below the belt
+        for i in range(2):
+            rings("Fauld lame", [(1.25+i*.085,.235+i*.012,.175+i*.01),
+                                 (1.31+i*.085,.25+i*.012,.19+i*.01)], armor if i else trim, torso, sides=12)
+        for side in (-1, 1):
+            tasset = [(-0.08, 0.0), (0.08, 0.0), (0.10, -0.26), (0.0, -0.34), (-0.10, -0.26)]
+            t = joint("Tasset", (side*.17, -.16, 1.26), torso)
+            t.rotation_euler = (.14, 0, side*-.24)
+            plate("Hip tasset", tasset, 0, .035, armor, t, .008)
+            box("Tasset trim", (0, -.02, -.16), (.14, .018, .025), trim, t)
+        # Fitted lower split-tabard (hangs BELOW the belt so the sculpted breastplate stays visible!)
+        drape("Lower surcoat", torso, 1.30, .74, .17, coat, front=True, torn=True)
+        # Broad sweeping shoulder mantle & tattered crimson cloak
+        drape("Heroic cloak", torso, 2.02, .22, .48, coat, front=False, torn=True)
+        drape("Cloak lining", torso, 1.98, .32, .44, red_dark, front=False, torn=True)
+        # Compact weathered leather field pack tucked high on the back
+        box("Field pack", (0,.26,1.66), (.38,.20,.38), leather, torso, .055)
+        box("Pack flap", (0,.355,1.76), (.40,.055,.16), leather_dark, torso, .025)
+        for x in (-.11,.11):
+            box("Pack strap", (x,.385,1.67), (.042,.022,.28), wood_light, torso)
+            box("Strap buckle", (x,.398,1.64), (.062,.022,.054), gold, torso)
+        # Studded sword belt & brass buckle
+        rings("Sword belt", [(1.30,.245,.19), (1.38,.246,.192)], leather_dark, torso, sides=12)
+        box("Belt buckle", (0,-.208,1.34), (.115,.045,.088), trim, torso, .012)
+        # Scabbard hanging at left hip
+        rod("Sword scabbard", (-.25,.02,1.28), (-.36,.24,.56), .045, .028, leather_dark, torso, sides=6)
+        rod("Scabbard chape", (-.35,.22,.62), (-.37,.26,.51), .030, .016, trim, torso, sides=6)
+    elif npc:
         rings("Layered coat", [(.08,.36,.25), (.55,.31,.21), (1.03,.25,.19), (1.57,.33,.21),
                                (1.70,.22,.16)], coat, torso, sides=12)
         drape("Folded stole", torso, 1.66, .13, .24, red if kind == "keeper" else linen, True)
@@ -319,44 +365,47 @@ def character(kind):
                                             (1.064+i*.089,.32+i*.014,.23+i*.012)], trim if i==0 else armor, torso)
         drape("Split tabard", torso, 1.67, .73, .21, coat, True, boss)
         drape("Shoulder cape", torso, 1.79, .23, .51, coat, torn=True)
-        if warden:
-            box("Field pack", (0,.30,1.42), (.50,.27,.49), leather, torso, .072)
-            box("Pack flap", (0,.415,1.55), (.52,.07,.22), leather_dark, torso, .036)
-            for x in (-.14,.14):
-                box("Pack strap", (x,.458,1.43), (.056,.027,.36), wood_light, torso)
-                box("Strap buckle", (x,.473,1.39), (.082,.027,.07), gold, torso)
-        else:
-            for x in (-.29,.29):
-                rod("Breastplate salt etching", (x,-.215,1.36), (x*.92,-.236,1.65), .022,.014,trim,torso)
-    rings("Belt", [(1.08,.285,.219), (1.16,.286,.222)], leather_dark, torso, sides=12)
-    box("Belt clasp", (0,-.245,1.126), (.134,.05,.099), iron if undead else trim, torso)
+        for x in (-.29,.29):
+            rod("Breastplate salt etching", (x,-.215,1.36), (x*.92,-.236,1.65), .022,.014,trim,torso)
+    if not warden:
+        rings("Belt", [(1.08,.285,.219), (1.16,.286,.222)], leather_dark, torso, sides=12)
+        box("Belt clasp", (0,-.245,1.126), (.134,.05,.099), iron if undead else trim, torso)
 
-    head = joint("Head", (0, -.06 if undead else 0, 1.99 if undead else 1.96), torso)
-    if warden or boss:
-        if warden:
-            rings("Sallet crown", [(-.13,.164,.205,0,.04), (.008,.218,.202), (.148,.211,.198),
-                                  (.29,.146,.168,0,.025), (.39,.017,.124,0,.026)], armor, head, sides=10)
-            plate("Chisel visor", [(-.16,-.045),(0,-.14),(.16,-.045),(.202,.093),(0,.19),(-.202,.093)],
-                  -.178,.09,armor,head)
-            for side in (-1,1):
-                rod("Pointed brow", (0,-.253,.132), (side*.192,-.211,.081), .023,.011,edge,head)
-            rod("Sallet crest", (0,-.145,.238),(0,.063,.41),.018,.02,edge,head)
-            rod("Sallet tail", (0,.063,.41),(0,.23,.081),.021,.015,edge,head)
-        else:
-            rings("Great helm", [(-.15,.176,.156), (-.06,.219,.188), (.15,.225,.192), (.27,.17,.145),
-                             (.31,.085,.078)], armor, head, sides=10, phase=math.pi/10)
+    head = joint("Head", (0, -.06 if undead else 0, 2.26 if warden else (1.99 if undead else 1.96)), torso)
+    if warden:
+        # Sculpted Gothic Armet / Knight's Helm with pointed visor, brass brow trim & flowing crimson plume!
+        rings("Armet cranium", [(-.13,.135,.155,0,.02), (-.04,.168,.182,0,.01), (.09,.175,.188),
+                                (.20,.145,.162,0,.015), (.28,.075,.105,0,.02), (.31,.015,.035,0,.02)],
+              armor, head, sides=12, smooth=True)
+        # Beveled pointed visor + bevor chin guard
+        plate("Armet visor", [(-.14,-.035),(0,-.135),(.14,-.035),(.165,.075),(0,.145),(-.165,.075)],
+              -.155,.085,armor,head,bevel=.014)
+        plate("Visor eye slit", [(-.142,.042),(0,.018),(.142,.042),(.145,.076),(0,.052),(-.145,.076)],
+              -.205,.022,iron,head,bevel=.003)
+        for side in (-1, 1):
+            rod("Brass visor brow", (0,-.216,.115), (side*.158,-.165,.076), .018, .011, trim, head, sides=6)
+            rod("Cheek bevel", (0,-.216,-.095), (side*.142,-.145,-.025), .016, .012, edge, head, sides=6)
+        box("Visor nasal ridge", (0,-.206,-.025), (.034,.034,.115), edge, head, .006)
+        for x in (-.085,-.050,.050,.085):
+            box("Visor vent", (x,-.175,-.052), (.016,.022,.052), iron, head, .003)
+        # Dorsal comb crest + sweeping crimson knight's plume!
+        rod("Helm comb", (0,-.08,.24), (0,.08,.33), .020, .022, edge, head, sides=6)
+        rod("Plume root", (0,.06,.32), (0,.22,.37), .045, .058, red, head, sides=8)
+        rod("Plume arch", (0,.22,.37), (0,.36,.24), .058, .048, red, head, sides=8)
+        rod("Plume tail", (0,.36,.24), (0,.42,.02), .046, .018, red_dark, head, sides=8)
+    elif boss:
+        rings("Great helm", [(-.15,.176,.156), (-.06,.219,.188), (.15,.225,.192), (.27,.17,.145),
+                         (.31,.085,.078)], armor, head, sides=10, phase=math.pi/10)
         plate("Visor slit", [(-.171,.042), (0,.083), (.171,.042), (.173,.080), (0,.122), (-.173,.080)], -.247,.024,iron,head)
-        if boss:
-            plate("Visor brow", [(-.20,.081), (.20,.081), (.18,.145), (0,.183), (-.18,.145)],
-              -.177,.074,trim if boss else edge,head)
-        box("Visor ridge", (0,-.231,-.034), (.046,.035,.136), trim if boss else edge, head)
+        plate("Visor brow", [(-.20,.081), (.20,.081), (.18,.145), (0,.183), (-.18,.145)],
+              -.177,.074,trim,head)
+        box("Visor ridge", (0,-.231,-.034), (.046,.035,.136), trim, head)
         for x in (-.115,-.075,.075,.115):
             box("Breath vent", (x,-.192,-.057), (.021,.025,.065), iron, head, .004)
-        if boss:
-            for side in (-1,1):
-                rod("Crown horn", (side*.16,0,.19), (side*.28,.01,.34), .102,.06,trim,head)
-                rod("Crown horn tip", (side*.28,.01,.34), (side*.31,.025,.52), .061,.009,trim,head)
-                box("Grave eye", (side*.087,-.204,.056), (.067,.023,.03), rune, head)
+        for side in (-1,1):
+            rod("Crown horn", (side*.16,0,.19), (side*.28,.01,.34), .102,.06,trim,head)
+            rod("Crown horn tip", (side*.28,.01,.34), (side*.31,.025,.52), .061,.009,trim,head)
+            box("Grave eye", (side*.087,-.204,.056), (.067,.023,.03), rune, head)
     else:
         face = olive if undead else skin
         ellipsoid("Face", (0,-.064,.028), (.176,.15,.226), face, head)
@@ -376,41 +425,70 @@ def character(kind):
                 rod("Brow ridge", (side*.02,-.222,.085), (side*.14,-.194,.125), .034,.024,sinew,head)
 
     for side in (-1,1):
-        upper = joint("Shoulder", (side*(.35 if npc else .40), 0, 1.68), torso)
-        fore = joint("Elbow", (0,0,-.385), upper)
-        hand = joint("Wrist", (0,0,-.368), fore)
+        sh_x = side * (.38 if warden else (.35 if npc else .40))
+        sh_z = 1.92 if warden else 1.68
+        upper = joint("Shoulder", (sh_x, 0, sh_z), torso)
+        fore = joint("Elbow", (0,0,-.41 if warden else -.385), upper)
+        hand = joint("Wrist", (0,0,-.39 if warden else -.368), fore)
         upper_mat = coat if npc else olive if undead else iron
-        ellipsoid("Upper arm", (0,0,-.19), (.105,.105,.25), upper_mat, upper)
-        ellipsoid("Forearm", (0,0,-.18), (.105 if undead else .129,.109,.21), upper_mat if npc or undead else armor, fore)
-        ellipsoid("Hand", (0,0,-.013), (.087,.065,.115), skin if npc else sinew if undead else armor, hand)
+        ellipsoid("Upper arm", (0,0,-.20), (.095 if warden else .105,.095 if warden else .105,.25), upper_mat, upper)
+        ellipsoid("Forearm", (0,0,-.19), (.105 if undead else (.102 if warden else .129),.095 if warden else .109,.22), upper_mat if npc or undead else armor, fore)
+        ellipsoid("Hand", (0,0,-.015), (.082,.062,.105), skin if npc else sinew if undead else armor, hand)
         if undead:
             for k in range(3):
                 rod("Claw", ((k-1)*.063,-.04,-.055), ((k-1)*.07,-.13,-.21+k*.018), .026,.007,bone,hand)
+        elif warden:
+            # Sleek, layered Gothic pauldrons with brass edge trim & elbow couter
+            for i in range(3):
+                rings("Gothic pauldron", [(-.15+i*.068,.16-i*.016,.13),
+                      (-.085+i*.072,.215-i*.024,.165-i*.012)], trim if i==2 else armor, upper, sides=10, smooth=True)
+            ellipsoid("Elbow couter", (0,.085,0), (.085,.075,.095), trim, fore, 8)
+            rings("Vambrace cuff", [(-.33,.112,.108),(-.26,.115,.110)], trim, fore, sides=10)
+            for knuckle in range(3):
+                box("Gauntlet finger", ((knuckle-1)*.038,-.058,-.040), (.030,.028,.085), edge, hand, .008)
+            if side == 1:
+                sword(hand, False)
+            else:
+                # Mount shield braced cleanly onto the forearm so it sits heroically near chest height!
+                sh_mount = joint("Shield brace", (-.08, -.06, -.15), fore)
+                sh_mount.rotation_euler = (.06, -.16, .10)
+                shield(sh_mount)
         elif not npc:
             for i in range(3):
                 rings("Overlapping pauldron", [(-.18+i*.077,.179-i*.015,.14),
                       (-.105+i*.082,.235-i*.025,.177-i*.01)], trim if i!=1 else armor, upper, sides=9)
             rings("Gauntlet cuff", [(-.31,.137,.133),(-.245,.136,.131)], trim, fore)
-            if warden:
-                for knuckle in range(3):
-                    box("Finger lame", ((knuckle-1)*.043,-.066,-.043), (.035,.032,.095), edge, hand, .009)
             if side == 1:
                 sword(hand, boss)
-            elif warden:
-                shield(hand)
         arms.append((upper, fore, hand))
 
-        thigh = joint("Hip", (side*.17,0,1.035), root)
-        calf = joint("Knee", (0,0,-.48), thigh)
-        foot = joint("Ankle", (0,0,-.455), calf)
-        ellipsoid("Thigh", (0,0,-.20), (.14,.13,.29), olive if undead else leather_dark, thigh)
-        ellipsoid("Shin", (0,0,-.21), (.121,.126,.23), sinew if undead else leather_dark if npc else armor, calf)
-        ellipsoid("Foot", (0,-.086,-.028), (.12,.21,.078), olive if undead else leather_dark, foot)
-        if not undead and not npc:
+        hip_z = 1.24 if warden else 1.035
+        thigh_len = -.58 if warden else -.48
+        calf_len = -.56 if warden else -.455
+        thigh = joint("Hip", (side*(.155 if warden else .17),0,hip_z), root)
+        calf = joint("Knee", (0,0,thigh_len), thigh)
+        foot = joint("Ankle", (0,0,calf_len), calf)
+        ellipsoid("Thigh", (0,0,thigh_len*.45), (.125 if warden else .14,.12 if warden else .13,.33 if warden else .29),
+                  olive if undead else (iron if warden else leather_dark), thigh)
+        ellipsoid("Shin", (0,0,calf_len*.47), (.105 if warden else .121,.108 if warden else .126,.28 if warden else .23),
+                  sinew if undead else leather_dark if npc else armor, calf)
+        ellipsoid("Foot", (0,-.095,-.028), (.105 if warden else .12,.22 if warden else .21,.072 if warden else .078),
+                  olive if undead else leather_dark, foot)
+        if warden:
+            # Sculpted Gothic cuisse, pointed knee poleyn, long fluted greave & pointed sabaton!
+            plate("Thigh cuisse", [(-.075,-.44),(.075,-.44),(.105,-.08),(0,-.03),(-.105,-.08)],
+                  -.105,.055,armor,thigh,bevel=.010)
+            ellipsoid("Knee poleyn", (0,-.112,-.012), (.115,.068,.110), trim, calf, 10)
+            plate("Fluted greave", [(-.058,-.49),(.058,-.49),(.098,-.09),(0,-.04),(-.098,-.09)],
+                  -.095,.062,armor,calf,bevel=.010)
+            rod("Greave ridge", (0,-.132,-.47),(0,-.148,-.07),.008,.024,edge,calf)
+            ellipsoid("Pointed sabaton", (0,-.155,-.016), (.095,.155,.058), armor, foot, 10)
+            rod("Sabaton ridge", (0,-.08,.025), (0,-.27,-.025), .018, .006, edge, foot)
+        elif not undead and not npc:
             ellipsoid("Knee plate", (0,-.12,-.016), (.147,.075,.132), trim, calf, 8)
             plate("Tapered greave", [(-.065,-.39),(.066,-.39),(.115,-.09),(0,-.044),(-.115,-.09)],
                   -.103,.075,armor,calf)
-            rod("Greave ridge", (0,-.147,-.376),(0,-.164,-.072),.008,.029,edge if warden else rust_edge,calf)
+            rod("Greave ridge", (0,-.147,-.376),(0,-.164,-.072),.008,.029,rust_edge,calf)
             ellipsoid("Sabatons", (0,-.15,-.014), (.114,.137,.062), armor, foot)
         legs.append((thigh, calf, foot))
 
@@ -457,9 +535,21 @@ def pose(rig, kind, direction, frame, portrait=False):
         calf.rotation_euler = (max(0, -swing)*.68 + (.13 if ghoul else .04), 0, 0)
         foot.rotation_euler = (-thigh.rotation_euler.x-calf.rotation_euler.x, 0, 0)
     if hero:
-        arms[0][0].rotation_euler = (-.45 if attack else -.16, .20, -.22)
-        arms[0][1].rotation_euler.x = -.94 if attack else -.63
-        arms[0][2].rotation_euler.x = .94 if attack else .65
+        if portrait:
+            # Heroic contrapposto studio stance: shield braced cleanly, bastard sword held diagonally ready!
+            legs[0][0].rotation_euler = (-.12, 0, -.12)
+            legs[0][1].rotation_euler = (.12, 0, 0)
+            legs[1][0].rotation_euler = (.14, 0, .14)
+            legs[1][1].rotation_euler = (.08, 0, 0)
+            torso.rotation_euler = (0, 0, -.18)
+            head.rotation_euler = (.04, 0, .24)
+            arms[0][0].rotation_euler = (-.28, .24, -.20)
+            arms[0][1].rotation_euler.x = -.64
+            arms[0][2].rotation_euler.x = .20
+        else:
+            arms[0][0].rotation_euler = (-.45 if attack else -.24, .22, -.24)
+            arms[0][1].rotation_euler.x = -1.02 if attack else -.82
+            arms[0][2].rotation_euler.x = .65 if attack else .45
     if hero or boss:
         upper, fore, hand = arms[1]
         if attack:
@@ -467,9 +557,13 @@ def pose(rig, kind, direction, frame, portrait=False):
                                     else (-.63,.37,-.88))
             fore.rotation_euler.x = -.71 if wind else -.23 if sweep else -.70
             hand.rotation_euler = (-.15 if wind else .5, -.78 if sweep else .4, -.32)
+        elif portrait and hero:
+            upper.rotation_euler = (-.22, -.34, .18)
+            fore.rotation_euler.x = -.78
+            hand.rotation_euler = (.52, .35, -.38)
         else:
-            fore.rotation_euler.x = -.87 if portrait else -.72
-            hand.rotation_euler = (.97, .15, -.16) if portrait else (-.66, .37, -.16)
+            fore.rotation_euler.x = -.72
+            hand.rotation_euler = (-.66, .37, -.16)
     if ghoul and attack:
         for i,(upper,fore,_) in enumerate(arms):
             upper.rotation_euler = (-1.43 if sweep else -.95, (.37 if sweep else .69)*(1-2*i), 0)
@@ -928,18 +1022,28 @@ def main():
     OUT.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(prefix="saltwake-") as tmp:
         probe = Path(tmp)/"frame.png"
-        for kind,cols,ppu in [("warden",8,23),("ghoul",7,22),("revenant",7,22)]:
+        for kind,cols,ppu in [("warden",8,20),("ghoul",7,22),("revenant",7,22)]:
             if not names or kind in names:
                 clear_model()
                 atlas(kind,(64,64),cols,8,walkers(kind,cols,ppu),probe)
         if not names or "warden_paperdoll" in names:
+            global basis
             clear_model()
             rig = character("warden")
-            pose(rig,"warden",.64,0,portrait=True)
-            light("Studio glint", (-1.6,3.4,4.4), (.80,.90,1), 165, .78)
-            atlas("warden_paperdoll",(96,128),1,1,[(0,0,(48,116),49)],probe)
-            studio = bpy.data.objects["Studio glint"]
-            bpy.data.objects.remove(studio,do_unlink=True)
+            # Heroic eye-level 3/4 studio camera for the Paperdoll (instead of steep 60° top-down!)
+            saved_rot = tuple(camera.rotation_euler)
+            camera.rotation_euler = (math.radians(82), 0, math.radians(24))
+            basis = camera.rotation_euler.to_matrix()
+            pose(rig,"warden",.15,0,portrait=True)
+            light("Studio glint", (-1.9,3.2,3.4), (1.0,.84,.64), 210, 1.4)
+            light("Studio rim", (2.6,2.2,-2.4), (.52,.78,1.0), 380, 1.4)
+            atlas("warden_paperdoll",(96,128),1,1,[(0,0,(47,120),41)],probe)
+            for lname in ("Studio glint", "Studio rim"):
+                obj = bpy.data.objects.get(lname)
+                if obj:
+                    bpy.data.objects.remove(obj, do_unlink=True)
+            camera.rotation_euler = saved_rot
+            basis = camera.rotation_euler.to_matrix()
         if not names or "npcs" in names:
             atlas("npcs",(64,64),8,3,townspeople(),probe)
         if not names or "props" in names:
