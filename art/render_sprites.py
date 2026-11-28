@@ -558,9 +558,9 @@ def pose(rig, kind, direction, frame, portrait=False):
             fore.rotation_euler.x = -.71 if wind else -.23 if sweep else -.70
             hand.rotation_euler = (-.15 if wind else .5, -.78 if sweep else .4, -.32)
         elif portrait and hero:
-            upper.rotation_euler = (-.22, -.34, .18)
+            upper.rotation_euler = (-.16, -.24, .12)
             fore.rotation_euler.x = -.78
-            hand.rotation_euler = (.52, .35, -.38)
+            hand.rotation_euler = (-1.25, .28, .08)
         else:
             fore.rotation_euler.x = -.72
             hand.rotation_euler = (-.66, .37, -.16)
